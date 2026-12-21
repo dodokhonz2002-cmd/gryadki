@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>Грядки: пасечные войны</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px system-ui,sans-serif;background:#1e2b1f;color:#f5f1dc;height:100dvh;display:flex;flex-direction:column}
+header,footer{padding:10px 12px;background:#2c3f2e}
+header{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+#wrap{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#msg{min-height:40px;margin-bottom:8px}
+.row{display:flex;gap:8px}
+button{flex:1;padding:12px 6px;border:0;border-radius:10px;background:#f2b632;color:#241a00;font:700 14px system-ui}
+button:disabled{opacity:.35}
+#fight{position:absolute;inset:0;background:#000c;display:none;flex-direction:column;justify-content:center;gap:16px;padding:24px;text-align:center}
+#bar{height:34px;background:#444;border-radius:8px;position:relative;overflow:hidden}
+#zone{position:absolute;top:0;bottom:0;background:#5fbf5f}
+#pin{position:absolute;top:0;bottom:0;width:6px;background:#fff}
+#fight button{flex:none}
+#quests{position:absolute;inset:0;background:#1e2b1ff5;display:none;flex-direction:column;gap:8px;padding:16px;overflow:auto}
+#quests button{flex:none;text-align:left;padding:10px}
+#qlist{display:flex;flex-direction:column;gap:8px}
+footer button{font-size:13px}
+#side{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:10px}
+#side button{flex:none;width:52px;height:52px;padding:0;border-radius:50%;font-size:24px;box-shadow:0 2px 8px #0006}
+#send small{font:700 11px system-ui;display:block}
+#shop{position:absolute;inset:0;background:#1e2b1ff5;display:none;flex-direction:column;gap:10px;padding:16px;overflow:auto}
+#shop button{flex:none;text-align:left;padding:12px}
+#items{display:flex;flex-direction:column;gap:10px}
+.row+.row{margin-top:8px}
+#xpbar{height:6px;background:#0006}
+#xp{height:100%;background:#8fd46a;width:0}
+#pick{position:absolute;inset:0;background:#000d;display:none;flex-direction:column;justify-content:center;gap:12px;padding:24px;text-align:center}
+#pick button{flex:none}
+#season{text-align:center;padding:4px;background:#24352a;font-size:13px}
+</style>
+</head>
+<body>
+<header><span id="honey"></span><span id="count"></span></header>
+<div id="season"></div>
+<div id="xpbar"><div id="xp"></div></div>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="side"><button id="open" aria-label="Лавка">🛒</button><button id="qopen" aria-label="Задания">📋</button><button id="send" aria-label="Отправить ос"></button></div>
+  <div id="shop"><b>Лавка пасечника</b><div id="items"></div><button id="close">Закрыть</button></div>
+  <div id="quests"><div id="qlist"></div><button id="qclose">Закрыть</button></div>
+  <div id="pick">
+    <b>Выбери матку</b>
+    <button data-q="work">Сборщица: мёда на 25% больше</button>
+    <button data-q="guard">Защитница: стража дешевле, осы медленнее</button>
+    <button data-q="raid">Налётчица: захват дешевле и проще</button>
+  </div>
+  <div id="fight">
+    <b id="ftitle"></b>
+    <div id="bar"><div id="zone"></div><div id="pin"></div></div>
+    <button id="hit">Дымить!</button>
+  </div>
+</div>
+<footer>
+  <div id="msg">Тапай по полю, чтобы идти. Подойди к цветку и поставь улей.</div>
+  <div class="row">
+    <button id="act">Поставить улей</button>
+    <button id="extra">Стража</button>
+    </div>
+  <div class="row">
+    <button id="gps">Включить GPS</button>
+  </div>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+// Telegram Mini App: на весь экран и без закрытия свайпом вниз
+const tg=window.Telegram&&window.Telegram.WebApp;
+if(tg){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes()}
+const KEY='gryadki2', REACH=30, SPEED=45; // метры и м/с
+const bots=['Дед Пахом','Тётя Зина'], colors={me:'#f2b632',0:'#e0605a',1:'#8a7be0'};
+function fresh(){
+  const spots=[];
+  for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+    spots.push({x:i*110+Math.random()*60-30,y:j*110+Math.random()*60-30,owner:null,lvl:0});
+  }
+  [3,11,37,45].forEach((n,k)=>{spots[n].owner=k%2;spots[n].lvl=1});
+  return {honey:60,xp:0,own:{},day:null,week:null,gems:null,wasps:0,nectar:0,q:null,time:0,x:40,y:40,spots};
+}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.spots)S=fresh();
+// старые сохранения: добавляем поля, которых в них ещё не было
+S={...fresh(),...S};
+// молочко за уровни, полученные до его появления
+if(S.gems===null)S.gems=5*(Math.min(20,1+Math.floor(Math.sqrt(S.xp/25)))-1);
+let target=null, origin=null, watch=null, fight=null, last=performance.now(), tick=0;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const say=t=>$('msg').textContent=t;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const reach=()=>REACH+(S.own.tongue?12:0);
+const near=()=>S.spots.find(s=>dist(s,S)<reach());
+const MAX=20;
+const level=()=>Math.min(MAX,1+Math.floor(Math.sqrt(S.xp/25)));
+const TITLES=['Новичок','','','Медонос','','','Пасечник','','','Хранитель роя','','','Мастер мёда','','','Повелитель пчёл','','','','Легенда грядок'];
+const title=n=>TITLES.slice(0,n).filter(Boolean).pop();
+const reward=n=>({gems:n%5===0?10:5,honey:25*n,nectar:n%5===0?3:n%3===0?1:0});
+const rtext=w=>w.gems+' 💎, '+w.honey+' мёда'+(w.nectar?' и '+w.nectar+' 🌺':'');
+function gain(n){
+  const old=level();S.xp+=n;
+  for(let l=old+1;l<=level();l++){
+    const w=reward(l);S.honey+=w.honey;S.nectar+=w.nectar;S.gems+=w.gems;
+    say('🎉 Уровень '+l+' ('+title(l)+')! Награда: '+rtext(w)+'.');
+  }
+}
+// Задания: [действие, текст, сколько, мёд, опыт]
+const DAILY=[['claim','Поставь ульи',3,60,30],['upgrade','Улучши ульи',3,70,30],['capture','Захвати чужой улей',1,80,40],['wasp','Прогони ос',2,70,40],['flower','Собери редкие цветы',3,90,40]];
+const WEEKLY=[['claim','Поставь ульи',20,400,200],['upgrade','Улучши ульи',20,450,200],['capture','Захвати чужие ульи',10,500,250],['wasp','Прогони ос',12,450,250],['flower','Собери редкие цветы',20,500,250]];
+// номер дня по времени телефона; неделя начинается в понедельник
+const dayNo=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
+const weekNo=()=>Math.floor((dayNo()+3)/7);
+function refresh(){
+  const make=(key,pool)=>({key,list:[0,1,2].map(i=>({i:(key+i)%pool.length,n:0,done:false}))});
+  if(!S.day||S.day.key!==dayNo())S.day=make(dayNo(),DAILY);
+  if(!S.week||S.week.key!==weekNo())S.week=make(weekNo(),WEEKLY);
+}
+function track(type){
+  refresh();
+  for(const [set,pool] of [[S.day,DAILY],[S.week,WEEKLY]])for(const q of set.list){
+    const [t,,need]=pool[q.i];if(t===type&&q.n<need)q.n++;
+  }
+  save();
+}
+let quests=false;
+function renderQuests(){
+  refresh();const box=$('qlist');box.innerHTML='';
+  const add=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;box.appendChild(e);return e};
+  for(const [head,set,pool] of [['Задания на сегодня',S.day,DAILY],['Задания на неделю',S.week,WEEKLY]]){
+    add('b',head);
+    for(const q of set.list){
+      const [,text,need,honey,xp]=pool[q.i];
+      const b=add('button',text+': '+q.n+'/'+need+' · '+honey+' мёда, '+xp+' опыта'+(q.done?' ✅':q.n>=need?' · ЗАБРАТЬ':''));
+      b.disabled=q.done||q.n<need;
+      b.onclick=()=>{if(q.done||q.n<need)return;q.done=true;S.honey+=honey;gain(xp);save();renderQuests()};
+    }
+  }
+  add('b','Награды за уровни (сейчас '+level()+', '+title(level())+')');
+  for(let l=2;l<=MAX;l++)add('div',(l<=level()?'✅ ':'🔒 ')+'Ур. '+l+': '+rtext(reward(l))+(TITLES[l-1]?', звание «'+TITLES[l-1]+'»':''));
+}
+const enemy=()=>S.spots.filter(h=>h.owner!==null&&h.owner!=='me'&&dist(h,S)<250).sort((a,b)=>dist(a,S)-dist(b,S))[0];
+$('send').onclick=()=>{
+  const h=enemy();
+  if(!S.wasps){say('Ос нет: купи в лавке.');return}
+  if(sting){say('Осы ещё летят.');return}
+  if(!h){say('Рядом нет чужих ульев.');return}
+  S.wasps--;sting={s:h,t:6};say('Осы полетели на улей: '+bots[h.owner]+'.');save();
+};
+$('qopen').onclick=()=>{quests=true;renderQuests();$('quests').style.display='flex'};
+$('qclose').onclick=()=>{quests=false;$('quests').style.display='none'};
+// [id, название, цена, уровень]; разовые вещи за молочко
+const ITEMS=[
+  ['wings','🪽 Быстрые крылья: скорость в 1,5 раза',8,2],
+  ['smoker','💨 Большой дымарь: захват проще',10,3],
+  ['tongue','👅 Длинный хоботок: достаёшь дальше',10,3],
+  ['barrel','🛢️ Дубовая бочка: мёда на 20% больше',15,4],
+  ['net','🥅 Сетка: на спасение от ос +10 секунд',15,6],
+  ['crown','👑 Золотая корона: мёда на 25% больше',40,10]];
+const AMULETS=[
+  ['am_clover','🍀 Клеверный амулет: мёда +15%',12,2],
+  ['am_sun','🌞 Солнечный амулет: мёда +30%',30,7],
+  ['am_feather','🪶 Амулет пёрышка: скорость +20%',12,2],
+  ['am_wind','🌪️ Амулет ветра: скорость +40%',30,8]];
+const income=()=>(S.q==='work'?1.25:1)*(S.own.barrel?1.2:1)*(S.own.crown?1.25:1)*(1+(S.own.am_clover?.15:0)+(S.own.am_sun?.3:0));
+const speed=()=>SPEED*(S.own.wings?1.5:1)*(1+(S.own.am_feather?.2:0)+(S.own.am_wind?.4:0));
+let shop=false;
+function renderShop(){
+  const box=$('items');box.innerHTML='';
+  const add=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;box.appendChild(e);return e};
+  const buy=(text,off,fn)=>{const b=add('button',text);b.disabled=off;b.onclick=()=>{if(off)return;fn();say('Куплено!');save();renderShop()}};
+  const once=([id,name,price,need])=>buy(name+' · '+(S.own[id]?'есть ✅':level()<need?'с '+need+' уровня':price+' 💎'),S.own[id]||level()<need||S.gems<price,()=>{S.gems-=price;S.own[id]=true});
+  add('div','У тебя: '+Math.floor(S.honey)+' мёда, '+S.gems+' 💎');
+  add('b','Амулеты');AMULETS.forEach(once);
+  add('b','Снаряжение');ITEMS.forEach(once);
+  add('b','Припасы');
+  buy('💢 Боевые осы (у тебя '+S.wasps+') · 80 мёда',S.honey<80,()=>{S.honey-=80;S.wasps++});
+  buy('🌺 Редкий нектар (у тебя '+S.nectar+') · 3 💎',S.gems<3,()=>{S.gems-=3;S.nectar++});
+  add('b','Маточное молочко 💎');
+  add('div','Дают за каждый новый уровень. Покупка за деньги: скоро, в версии для Google Play.');
+}
+$('open').onclick=()=>{shop=true;renderShop();$('shop').style.display='flex'};
+$('close').onclick=()=>{shop=false;$('shop').style.display='none'};
+const cost=s=>30*s.lvl;
+// Сезоны по 90 секунд: год длится 6 минут
+const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]], LEN=90;
+const season=()=>Math.floor(S.time/LEN)%4;
+const raidCost=()=>S.q==='raid'?5:10, guardCost=()=>S.q==='guard'?15:25;
+let sting=null, wasp=null, waspIn=40, flower=null, flowerIn=25;
+// Район: свой улей с двумя и более своими соседями даёт двойной мёд
+const bonus=s=>S.spots.filter(o=>o!==s&&o.owner==='me'&&dist(o,s)<170).length>=2;
+
+const cv=$('c'), g=cv.getContext('2d');
+let W,H,scale;
+function resize(){
+  const r=cv.getBoundingClientRect(), d=devicePixelRatio||1;
+  W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
+  scale=Math.max(W,H)/450;
+}
+addEventListener('resize',resize);
+cv.addEventListener('pointerdown',e=>{
+  if(watch!==null){say('Включён GPS: ходи ногами.');return}
+  const r=cv.getBoundingClientRect();
+  target={x:S.x+(e.clientX-r.left-W/2)/scale,y:S.y+(e.clientY-r.top-H/2)/scale};
+});
+
+// Постоянный "случайный" пейзаж: зависит только от координат
+const rnd=(i,j,k)=>{const v=Math.sin(i*127.1+j*311.7+k*74.7)*43758.5453;return v-Math.floor(v)};
+const riverY=x=>190+Math.sin(x/130)*55+Math.sin(x/47)*12;
+const LOOK=[
+  {bg:'#7fb860',tree:'#3f8a45',bit:'#ffd6e7'},
+  {bg:'#8cbb52',tree:'#2f7a38',bit:'#fff176'},
+  {bg:'#b5a455',tree:'#d9822b',bit:'#b5542a'},
+  {bg:'#dfe9ee',tree:'#8fb0b5',bit:'#ffffff'}];
+function circle(x,y,rad,color){g.fillStyle=color;g.beginPath();g.arc(x,y,rad,0,7);g.fill()}
+function drawGround(P){
+  const L=LOOK[season()], C=70, hw=W/2/scale+C, hh=H/2/scale+C;
+  g.fillStyle=L.bg;g.fillRect(0,0,W,H);
+  g.lineCap='round';g.lineJoin='round';
+  // тропинки
+  const line=(color,width,f)=>{g.strokeStyle=color;g.lineWidth=width*scale;g.beginPath();for(let t=-1;t<=1.001;t+=.04){const [x,y]=P(...f(t));t===-1?g.moveTo(x,y):g.lineTo(x,y)}g.stroke()};
+  for(const off of [-275,55,385]){
+    line('#d8c48f',12,t=>[S.x+t*hw,off+Math.sin((S.x+t*hw)/90)*18]);
+    line('#d8c48f',12,t=>[off+Math.sin((S.y+t*hh)/110)*22,S.y+t*hh]);
+  }
+  // река
+  const water=season()===3?'#a9d3e8':'#4a9fd0';
+  line('#c9b783',46,t=>[S.x+t*hw,riverY(S.x+t*hw)]);
+  line(water,34,t=>[S.x+t*hw,riverY(S.x+t*hw)]);
+  // деревья и травинки
+  for(let i=Math.floor((S.x-hw)/C);i<=(S.x+hw)/C;i++)for(let j=Math.floor((S.y-hh)/C);j<=(S.y+hh)/C;j++){
+    for(let k=0;k<4;k++){
+      const wx=(i+rnd(i,j,k))*C, wy=(j+rnd(i,j,k+9))*C;
+      if(Math.abs(wy-riverY(wx))<32)continue;
+      const [x,y]=P(wx,wy);
+      if(k===0&&rnd(i,j,20)<.6){
+        circle(x+4*scale,y+6*scale,13*scale,'#00000030');
+        circle(x,y,13*scale,L.tree);circle(x-4*scale,y-4*scale,6*scale,'#ffffff33');
+      }else circle(x,y,2.2*scale,L.bit);
+    }
+  }
+}
+function draw(){
+  g.clearRect(0,0,W,H);
+  const P=(x,y)=>[W/2+(x-S.x)*scale,H/2+(y-S.y)*scale];
+  drawGround(P);
+  g.textAlign='center';g.textBaseline='middle';
+  for(const s of S.spots){
+    const [x,y]=P(s.x,s.y);
+    if(s.owner!==null){
+      g.fillStyle=colors[s.owner]+'55';g.beginPath();g.arc(x,y,reach()*scale,0,7);g.fill();
+    }
+    g.font='24px system-ui';g.fillStyle='#fff';
+    circle(x,y,17,s.owner===null?'#fffbe8cc':colors[s.owner]);g.fillStyle='#000';
+    g.fillText(s.owner===null?'🌼':'🍯',x,y);
+    if(s.owner==='me'){g.font='13px system-ui';g.fillText((s.guard?'🛡️':'')+(s.warm?'🧣':''),x,y-22);if(s.store>=1){g.font='700 12px system-ui';g.fillStyle='#1b2410';g.fillText('+'+Math.floor(s.store)+(s.store>=s.lvl*40?' полон!':''),x,y+36)}}
+    if(wasp&&wasp.s===s){g.font='26px system-ui';g.fillText('🐝💢',x+22,y-14);g.font='700 14px system-ui';g.fillStyle='#b00020';g.fillText('ОСЫ '+Math.ceil(wasp.t)+'с',x,y-36)}
+    if(s.owner!==null){g.font='700 12px system-ui';g.fillStyle='#1b2410';g.fillText((s.owner==='me'?'твой':bots[s.owner])+' ур.'+s.lvl,x,y+22)}
+  }
+  if(sting){const [x,y]=P(sting.s.x,sting.s.y);g.font='26px system-ui';g.fillText('💢',x+20,y-18)}
+  if(flower){const [x,y]=P(flower.x,flower.y);g.font='30px system-ui';g.fillText('🌺',x,y);g.font='700 12px system-ui';g.fillStyle='#1b2410';g.fillText(Math.ceil(flower.t)+'с',x,y+24)}
+  // стрелки к осам и редкому цветку за краем экрана
+  for(const [o,icon] of [[wasp&&wasp.s,'💢'],[flower,'🌺']]){
+    if(!o)continue;const [x,y]=P(o.x,o.y);
+    if(x<0||x>W||y<0||y>H){g.font='22px system-ui';g.fillText('➤'+icon,Math.max(24,Math.min(W-24,x)),Math.max(20,Math.min(H-20,y)))}
+  }
+  g.strokeStyle='#fff8';g.beginPath();g.arc(W/2,H/2,reach()*scale,0,7);g.stroke();
+  g.font='30px system-ui';g.fillText('🐝',W/2,H/2);
+}
+
+function ui(){
+  const s=near(), mine=S.spots.filter(o=>o.owner==='me').length;
+  $('honey').textContent='🍯 '+Math.floor(S.honey)+'  🌺 '+S.nectar;
+  $('count').textContent='Ур. '+level()+' · Ульи: '+mine;
+  const lo=25*(level()-1)**2, hi=25*level()**2;$('xp').style.width=(level()===MAX?100:100*(S.xp-lo)/(hi-lo))+'%';
+  $('season').textContent=SEASONS[season()][0]+' · до смены '+Math.ceil(LEN-S.time%LEN)+'с · мёд x'+SEASONS[season()][1];
+  const sd='💢<small>'+S.wasps+'</small>';if($('send').innerHTML!==sd)$('send').innerHTML=sd;
+  $('honey').textContent='🍯 '+Math.floor(S.honey)+'  💎 '+S.gems+'  🌺 '+S.nectar;
+  const b=$('act'), x=$('extra');
+  x.disabled=true;x.textContent='Стража';
+  if(s&&s.owner==='me'){
+    if(wasp&&wasp.s===s){x.textContent='Отогнать ос!';x.disabled=false}
+    else if(season()===3&&!s.warm){x.textContent='Утеплить (15)';x.disabled=S.honey<15}
+    else if(!s.guard){x.textContent='Стража ('+guardCost()+')';x.disabled=S.honey<guardCost()}
+    else x.textContent='Под стражей';
+  }
+  if(!s){b.textContent='Подойди к цветку';b.disabled=true;return}
+  if(s.owner===null){b.textContent='Улей (20)';b.disabled=S.honey<20}
+  else if(s.owner==='me'){
+    if(s.lvl<3){b.textContent='Улучшить ('+cost(s)+')';b.disabled=S.honey<cost(s)}
+    else if(s.lvl<7){b.textContent='Ур. '+(s.lvl+1)+' ('+(s.lvl-2)+' 🌺)';b.disabled=S.nectar<s.lvl-2}
+    else{b.textContent='Макс. уровень';b.disabled=true}
+  }
+  else{b.textContent='Захватить ('+raidCost()+')';b.disabled=S.honey<raidCost()}
+}
+
+$('act').onclick=()=>{
+  const s=near();if(!s)return;
+  if(s.owner===null){S.honey-=20;s.owner='me';s.lvl=1;say('Улей стоит, пчёлы пошли работать.');gain(10);track('claim')}
+  else if(s.owner==='me'){
+    if(s.lvl<3)S.honey-=cost(s);else if(s.lvl<7&&S.nectar>=s.lvl-2)S.nectar-=s.lvl-2;else return;
+    s.lvl++;say('Улей улучшен.');gain(8);track('upgrade');
+  }
+  else{
+    S.honey-=raidCost();
+    const w=Math.max(10,32-s.lvl*7)+(S.q==='raid'?8:0)+(S.own.smoker?8:0);
+    fight={s,w,left:Math.random()*(100-w),t:0};
+    $('zone').style.cssText='left:'+fight.left+'%;width:'+w+'%';
+    $('ftitle').textContent='Улей: '+bots[s.owner]+'. Останови метку в зелёной зоне';
+    $('fight').style.display='flex';
+  }
+  save();ui();
+};
+$('extra').onclick=()=>{
+  const s=near();if(!s||s.owner!=='me')return;
+  if(wasp&&wasp.s===s){wasp=null;say('Осы разогнаны!');gain(15);track('wasp')}
+  else if(season()===3&&!s.warm){S.honey-=15;s.warm=true;say('Улей утеплён.')}
+  else if(!s.guard){S.honey-=guardCost();s.guard=true;say('Стража отобьёт один налёт.')}
+  save();ui();
+};
+document.querySelectorAll('#pick button').forEach(b=>b.onclick=()=>{S.q=b.dataset.q;$('pick').style.display='none';save()});
+
+function events(dt){
+  const before=season();
+  S.time+=dt;
+  if(season()!==before){
+    if(before===3){
+      const n=o=>S.spots.filter(s=>s.owner===o).length;
+      const me=n('me'), best=Math.max(n(0),n(1));
+      if(me>best){S.honey+=100;say('Год окончен: ты победил! +100 мёда.')}
+      else say('Год окончен. У лидера ульев: '+best+', у тебя: '+me+'.');
+      S.spots.forEach(s=>s.warm=false);
+    }else say('Новый сезон: '+SEASONS[season()][0]);
+    save();
+  }
+  if(wasp){
+    if(wasp.s.owner!=='me')wasp=null;
+    else if((wasp.t-=dt)<=0){
+      const h=wasp.s;wasp=null;
+      if(--h.lvl<1){h.owner=null;h.lvl=0;h.guard=h.warm=false;say('Осы разорили улей.')}
+      else say('Осы потрепали улей: минус уровень.');
+      save();
+    }
+  }else if((waspIn-=dt)<=0){
+    waspIn=35+Math.random()*25;
+    const mine=S.spots.filter(s=>s.owner==='me');
+    if(mine.length){
+      const h=mine[Math.random()*mine.length|0];
+      if(h.guard){h.guard=false;say('Стража отбила налёт ос.')}
+      else{wasp={s:h,t:(S.q==='guard'?35:25)+(S.own.net?10:0)};say('Осы напали на твой улей! Лети спасать.')}
+    }
+  }
+  if(flower){
+    if(dist(flower,S)<reach()){flower=null;S.nectar++;say('Редкий цветок! +1 🌺');gain(10);track('flower')}
+    else if((flower.t-=dt)<=0){flower=null;say('Редкий цветок завял.')}
+  }else if((flowerIn-=dt)<=0){
+    flowerIn=40;const a=Math.random()*7, d=80+Math.random()*120;
+    flower={x:S.x+Math.cos(a)*d,y:S.y+Math.sin(a)*d,t:45};say('Расцвёл редкий цветок 🌺');
+  }
+}
+$('hit').onclick=()=>{
+  if(!fight)return;
+  const p=fight.pos;
+  if(p>=fight.left&&p<=fight.left+fight.w){fight.s.owner='me';fight.s.lvl=1;fight.s.guard=fight.s.warm=false;say('Улей твой!');gain(20);track('capture')}
+  else say('Пчёлы отбились. Попробуй ещё.');
+  fight=null;$('fight').style.display='none';save();ui();
+};
+
+$('gps').onclick=()=>{
+  if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;$('gps').textContent='Включить GPS';say('GPS выключен, ходи тапами.');return}
+  if(!navigator.geolocation){say('GPS здесь недоступен, ходи тапами.');return}
+  origin=null;target=null;$('gps').textContent='Выключить GPS';say('Ищу спутники…');
+  watch=navigator.geolocation.watchPosition(p=>{
+    const {latitude:la,longitude:lo}=p.coords;
+    if(!origin)origin={la,lo,x:S.x,y:S.y};
+    S.x=origin.x+(lo-origin.lo)*111320*Math.cos(la*Math.PI/180);
+    S.y=origin.y-(la-origin.la)*110540;
+    say('GPS работает. Смотри по сторонам, когда идёшь.');
+  },()=>{
+    navigator.geolocation.clearWatch(watch);watch=null;$('gps').textContent='Включить GPS';
+    say('Не получилось включить GPS, ходи тапами.');
+  },{enableHighAccuracy:true});
+};
+
+function loop(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(target&&watch===null){
+    const d=dist(target,S),step=speed()*dt;
+    if(d<=step){S.x=target.x;S.y=target.y;target=null}
+    else{S.x+=(target.x-S.x)/d*step;S.y+=(target.y-S.y)/d*step}
+  }
+  for(const h of S.spots){
+    if(h.owner!=='me'){h.store=0;continue}
+    const rate=h.lvl*(bonus(h)?2:1)*.3*(season()===3&&h.warm?1:SEASONS[season()][1])*income();
+    h.store=Math.min(h.lvl*40,(h.store||0)+rate*dt);
+    if(dist(h,S)<reach()&&h.store>=5){S.honey+=h.store;say('Собрано '+Math.floor(h.store)+' мёда.');h.store=0;save()}
+  }
+  // боевые осы долетают до чужого улья
+  if(sting&&(sting.t-=dt)<=0){
+    const h=sting.s;sting=null;
+    if(h.owner!==null&&h.owner!=='me'){
+      if(--h.lvl<1){h.owner=null;h.lvl=0;say('Твои осы разорили чужой улей!')}else say('Твои осы потрепали чужой улей: минус уровень.');
+      gain(10);save();
+    }
+  }
+  if(!S.q){$('pick').style.display='flex';draw();ui();requestAnimationFrame(loop);return}
+  if(shop||quests){draw();ui();requestAnimationFrame(loop);return}
+  if(!fight)events(dt);
+  if(fight){fight.t+=dt;fight.pos=50-50*Math.cos(fight.t*3);$('pin').style.left='calc('+fight.pos+'% - 3px)'}
+  else{
+    tick+=dt;
+    if(tick>20){ // боты расширяются
+      tick=0;
+      const free=S.spots.filter(s=>s.owner===null&&dist(s,S)>REACH);
+      if(free.length){const s=free[Math.random()*free.length|0];s.owner=Math.random()*2|0;s.lvl=1;say(bots[s.owner]+' поставил(а) новый улей.')}
+      save();
+    }
+  }
+  draw();ui();requestAnimationFrame(loop);
+}
+resize();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
