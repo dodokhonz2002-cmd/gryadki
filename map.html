@@ -19,8 +19,9 @@ button.red{background:#e0483e;color:#fff}
 button.gray{background:#5b6b5d;color:#fff}
 #top{position:fixed;top:8px;right:8px;z-index:1000;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;max-width:80%;font-weight:700;text-shadow:0 1px 3px #000,0 0 6px #000}
 #season{position:fixed;top:34px;right:8px;z-index:1000;font-size:12px;background:#000a;border-radius:8px;padding:3px 8px}
-#side{position:fixed;left:8px;top:50%;transform:translateY(-50%);z-index:1000;display:flex;flex-direction:column;gap:4px;background:#000a;border-radius:28px;padding:5px}
+#side{position:fixed;left:8px;top:28%;z-index:1000;display:flex;flex-direction:column;gap:4px;background:#000a;border-radius:28px;padding:5px}
 #side button{width:48px;height:48px;padding:0;border-radius:50%;background:none;font-size:25px;position:relative}
+#side [hidden]{display:none}
 #side em{position:absolute;top:2px;right:2px;font:700 11px system-ui;font-style:normal;background:#e0483e;color:#fff;border-radius:9px;min-width:18px;line-height:18px}
 #bottom{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:flex;flex-direction:column;gap:8px;pointer-events:none}
 #bottom>*{pointer-events:auto}
@@ -83,6 +84,7 @@ button.gray{background:#5b6b5d;color:#fff}
 <div id="side">
   <button id="shop" aria-label="Лавка">🛒</button>
   <button id="quests" aria-label="Задания">📋<em id="qn" hidden></em></button>
+  <button id="eat" aria-label="Съесть" hidden></button>
   <button id="home" aria-label="К моему аватару">🎯</button>
 </div>
 <div id="bottom">
@@ -165,6 +167,14 @@ const TITLES=['Новичок','','','Медонос','','','Пасечник','
 const MODS={shield:['🔰','Щит новичка','+200 ХП','#e8f0d0'],regen:['✳️','Живица','+10 ХП в секунду','#2e9e5b'],
   dmg:['㊗️','Жало','+5 урона','#d9483b'],dmg2:['⭕️','Двойное жало','+8 урона','#a8231a'],
   crit:['⚛️','Искра','крит: +0,2 к множителю','#6a4bc4'],green:['🟢','Росток','+50 ХП','#d5ead0']};
+// [значок, название, сколько ХП, цена]
+const FOOD={apple:['🍎','Яблоко',50,80],pie:['🥧','Медовый пирог',200,250],soup:['🍲','Похлёбка',600,600]};
+const eat=kind=>api('eat',{kind});
+// быстрая кнопка: самая маленькая еда, которой хватит, иначе самая сытная
+function bestFood(){
+  const m=D.me,have=Object.keys(FOOD).filter(k=>m.food[k]>0);
+  return have.find(k=>FOOD[k][2]>=m.maxhp-m.hp)||have.pop();
+}
 const num=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?(n/1e3).toFixed(1)+'K':String(n);
 function h(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null&&k!==false));return e}
 const btn=(text,fn,off,cls)=>h('button',{textContent:text,onclick:fn,disabled:!!off,className:cls||''});
@@ -210,6 +220,8 @@ function shop(){
   const once=(ico,name,desc,id,cost,lvl)=>buy(ico,name,desc,m.items[id]?'есть ✅':m.level<lvl?'с '+lvl+' ур.':cost+' 💎',m.items[id]||m.level<lvl||m.gems<cost,b(id));
   const n=40*m.wlvl,wasps=k=>buy('🐝','Осы ×'+k,'для налётов на грядки',k*n+' 🍯',m.honey<k*n,()=>api('buy_wasps',{n:k}));
   open_('shop','🛒','Лавка','','🍯 '+m.honey+'   💎 '+m.gems+'   🪷 '+m.lotus,[
+    ...Object.entries(FOOD).flatMap(([kind,[ico,name,heal,cost]])=>[1,10].map(n=>
+      buy(ico,name+(n>1?' ×'+n:''),'+'+heal+' ХП · есть '+(m.food[kind]||0),cost*n+' 🍯',m.honey<cost*n,()=>api('buy_food',{kind,n})))),
     buy('🟢','Росток','мод: +50 ХП','500 🍯',m.honey<500,()=>api('buy_green')),
     buy('🎒','+5 мест','в инвентарь модов',m.pack_price+' 💎',m.gems<m.pack_price,()=>api('buy_pack')),
     buy('💧','Капельный полив','+100% мёда на грядке','10 💎',m.gems<10,b('drip')),
@@ -290,7 +302,11 @@ function profile(){
     for(const x of mods){const [ico,name,desc]=MODS[x.kind];
       nodes.push(row(ico,name,desc,h('button',{className:'sw'+(x.on?' on':''),ariaLabel:name,disabled:!x.on&&worn>=m.level,onclick:()=>api('equip',{id:x.id})})))}
     if(!mods.length)nodes.push(note('Пока пусто. Моды лежат на карте: подойди ближе 30 м, и они подберутся.'));
-  }else if(tab==='food')nodes.push(note('Еды пока нет. Добавим позже.'));
+  }else if(tab==='food'){
+    for(const [kind,[ico,name,heal]] of Object.entries(FOOD)){const n=m.food[kind]||0;
+      nodes.push(row(ico,name,'+'+heal+' ХП · есть '+n,btn('Съесть',()=>eat(kind),!n||m.hp>=m.maxhp||m.dead>0)))}
+    nodes.push(note('Есть можно раз в 5 секунд. Еда продаётся в лавке.'));
+  }
   else if(tab==='bots')nodes.push(note('Личных ботов пока нет.\nБотов-стражей на твоих грядках: '+mine().reduce((a,p)=>a+p.bots,0)));
   else nodes.push(row('🐝','Осы '+m.wlvl+' уровня',m.wasps+' шт. · за налёт до '+m.limit),
     m.wlvl<8&&note('До следующего уровня ос: сжечь '+PLANTS[m.wlvl-1][0]+' '+m.wkills+'/9 или одну '+PLANTS[m.wlvl][0]),
@@ -341,6 +357,8 @@ function ui(){
   else if(!pos){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching||!m}
   else if(ready>0)a.textContent='Собрать '+num(ready)+' 🍯';
   else{const n=inCircle();a.textContent=n<25?'Посадить ('+price()+' 🍯) · в круге '+n+'/25':'В круге 25/25';a.disabled=!m||n>=25}
+  const f=m&&m.hp<m.maxhp&&!(m.dead>0)&&bestFood();
+  $('eat').hidden=!f;if(f)$('eat').textContent=FOOD[f][0];
   const bar=$('me');bar.disabled=!m;
   bar.replaceChildren();
   if(m)bar.append(h('i',{textContent:m.ava}),h('div',{},h('b',{textContent:m.nick+' '}),h('span',{className:'badge',textContent:m.level}),h('small',{textContent:'🎖 '+xpLeft(m)})));
@@ -380,6 +398,7 @@ $('act').onclick=()=>{
 };
 $('me').onclick=()=>show('profile',profile);
 $('sx').onclick=close_;
+$('eat').onclick=()=>{const f=bestFood();if(f)eat(f)};
 $('quests').onclick=()=>show('quests',quests);
 $('shop').onclick=()=>show('shop',shop);
 $('boost').onclick=()=>api('boost');
