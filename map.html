@@ -71,6 +71,12 @@ button.gray{background:#5b6b5d;color:#fff}
 .bar u{flex:1;height:10px;border-radius:5px;background:#ffffff33;overflow:hidden;text-decoration:none}
 .bar b{display:block;height:100%;background:#e0483e}
 .bar span{width:58px}
+.fx{position:fixed;left:0;top:0;pointer-events:none;z-index:900}
+.bullet{width:14px;height:5px;margin:-2px 0 0 -7px;border-radius:3px;background:#ffe45c;box-shadow:0 0 8px 3px #ff9d00}
+.dmg{font:800 20px system-ui;color:#fff;white-space:nowrap;text-shadow:0 0 4px #000,0 0 4px #000}
+.dmg.crit{font-size:30px;color:#ffd23d}
+.dmg.hurt{color:#ff5a4d}
+.boom{font-size:40px;margin:-24px 0 0 -24px}
 .pin{display:flex;flex-direction:column;align-items:center;white-space:nowrap;text-shadow:0 1px 3px #000;font-size:26px;line-height:28px}
 .pin small{font:700 11px system-ui;color:#fff;line-height:13px}
 .pin sup{position:absolute;right:-6px;top:18px;font-size:12px}
@@ -136,12 +142,16 @@ const say=t=>$('msg').textContent=t;
 // запросы идут по одному, чтобы ответы не перепутались
 function api(action,args={}){
   const run=async()=>{
+    const to=action==='shoot'?targetOf(args):null;
     const r=await fetch(URL_,{method:'POST',headers:{apikey:KEY_,'Content-Type':'application/json'},
       body:JSON.stringify({init_data:(tg&&tg.initData)||'',action,args})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();
+    const hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();
+    if(to)setTimeout(()=>shotFx(to,j.msg),aimPan());
+    if(pos&&j.me.dead>0&&!deadWas)popup(pos,'☠️','hurt');
+    else if(pos&&j.me.hp<hpWas)popup(pos,'-'+(hpWas-j.me.hp),'hurt');
   };
   busy=busy.then(run).catch(e=>{if(action==='shoot')stopFire();say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message)});
   return busy;
@@ -197,8 +207,43 @@ function redraw(){
 function show(kind,fn){aim=null;sel=null;ghost=null;tab=null;sheet=null;fn();render()}
 function close_(){aim=null;sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
 
+// ---- эффекты боя: пульки и цифры урона ----
+const point=p=>map.latLngToContainerPoint(ll(p));
+function fx(cls,text,frames,ms,delay){
+  const e=document.createElement('div');e.className='fx '+cls;e.textContent=text;document.body.appendChild(e);
+  e.animate(frames,{duration:ms,delay:delay||0,fill:'both'}).onfinish=()=>e.remove();
+}
+function popup(p,text,cls,delay){
+  const a=point(p),x=a.x+Math.random()*30-25,y=a.y-30;
+  fx('dmg '+(cls||''),text,[{transform:`translate(${x}px,${y}px) scale(.6)`,opacity:0},
+    {transform:`translate(${x}px,${y-14}px) scale(1.2)`,opacity:1,offset:.2},
+    {transform:`translate(${x}px,${y-55}px) scale(1)`,opacity:0}],1000,delay);
+}
+const targetOf=t=>t&&D&&(t.pid?D.players.find(o=>o.pid===t.pid):D.plants.find(p=>p.id===t.id));
+function shotFx(to,msg){
+  if(!to||!pos||!msg)return;
+  const hit=msg.match(/Урон (\d+)/),kill=/Ты убил|уничтожена/.test(msg);
+  if(!hit&&!kill)return;
+  const a=point(pos),b=point(to),turn=Math.atan2(b.y-a.y,b.x-a.x);
+  for(let i=0;i<3;i++){
+    fx('bullet','',[{transform:`translate(${a.x}px,${a.y}px) rotate(${turn}rad)`},{transform:`translate(${b.x}px,${b.y}px) rotate(${turn}rad)`}],260,i*200);
+    fx('boom','💥',[{transform:`translate(${b.x}px,${b.y}px) scale(.3)`,opacity:0},{transform:`translate(${b.x}px,${b.y}px) scale(.9)`,opacity:1,offset:.3},
+      {transform:`translate(${b.x}px,${b.y}px) scale(.5)`,opacity:0}],220,260+i*200);
+  }
+  const crit=msg.includes('крит');
+  popup(to,kill?'☠️':'-'+hit[1]+(crit?' крит!':''),crit?'crit':'',300);
+}
+// сдвигаем карту, чтобы бой не прятался под карточкой
+function showFight(to){
+  if(!to||!pos)return;
+  const a=point(pos),b=point(to),box=map.getSize();
+  panUntil=Date.now()+300;
+  map.panBy([(a.x+b.x)/2-box.x/2,(a.y+b.y)/2-box.y*.28]);
+}
+let panUntil=0;
+const aimPan=()=>Math.max(0,panUntil-Date.now());
 // стрельба: раз в секунду сервер засчитывает до 3 ударов
-function fire(target){aim=target;api('shoot',aim);redraw()}
+function fire(target){aim=target;showFight(targetOf(target));api('shoot',aim);redraw()}
 function stopFire(){if(!aim)return;aim=null;redraw()}
 const fireBtn=(target,off)=>{const on=aim&&aim.id===target.id&&aim.pid===target.pid;
   return on?btn('✋ Перестать',stopFire,false,'gray big'):btn('Атаковать',()=>fire(target),off,'red big')};
