@@ -89,7 +89,7 @@ const tier=l=>Math.floor(l/10);
 const upCost=l=>tier(l+1)>tier(l)?{lotus:tier(l+1)}:{honey:Math.round(30*Math.pow(1.06,l-1))};
 const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]];
 
-let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0,got=0,sheet=null,ghost=null;
+let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0,got=0,sheet=null,ghost=null,aim=null,who=null;
 const say=t=>$('msg').textContent=t;
 // запросы идут по одному, чтобы ответы не перепутались
 function api(action,args={}){
@@ -99,9 +99,9 @@ function api(action,args={}){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    D=j;got=Date.now();$('hello').style.display='none';if(j.msg)say(j.msg);render();if(sheet==='card')card();else if(sheet==='profile')profile();else if(sheet==='quests')quests();else if(sheet==='shop')shop();
+    D=j;got=Date.now();$('hello').style.display='none';if(j.msg)say(j.msg);render();if(sheet==='card')card();else if(sheet==='profile')profile();else if(sheet==='quests')quests();else if(sheet==='shop')shop();else if(sheet==='player')player();
   };
-  busy=busy.then(run).catch(e=>say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message));
+  busy=busy.then(run).catch(e=>{if(action==='shoot')stopFire();say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message)});
   return busy;
 }
 
@@ -165,7 +165,7 @@ function open_(kind,title,body,buttons){
   }
   $('sheet').style.display='flex';
 }
-function close_(){sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
+function close_(){aim=null;sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
 const closeBtn=()=>({t:'Закрыть',c:'gray',f:close_});
 
 // подтверждение посадки, чтобы случайный тап не тратил мёд
@@ -175,6 +175,18 @@ function askPlant(p){
     {t:'Да, посадить',off:D.me.honey<price(),f:()=>{const at=ghost;close_();api('plant',at)}},
     {t:'Отмена',c:'gray',f:close_}]);
   render();
+}
+// стрельба: раз в секунду сервер засчитывает до 3 ударов
+function fire(target){aim=target;api('shoot',aim);if(sheet==='card')card();else if(sheet==='player')player()}
+function stopFire(){if(!aim)return;aim=null;if(sheet==='card')card();else if(sheet==='player')player()}
+const fireBtn=(target,off)=>{const on=aim&&aim.id===target.id&&aim.pid===target.pid;
+  return on?{t:'✋ Перестать стрелять',c:'red',f:stopFire}:{t:'💥 Стрелять',off,f:()=>fire(target)}};
+setInterval(()=>{if(aim&&!document.hidden)api('shoot',aim)},1100);
+function player(){
+  const o=D.players.find(x=>x.pid===who);if(!o){aim=null;return close_()}
+  const far=!pos||dist(o,pos)>ATTACK;
+  open_('player',o.ava+' '+o.nick,'❤️ ХП '+o.hp+' / 100'+(o.safe?'\n🛡️ Только что возродился, неуязвим':'')+(far?'\nИгрок вне твоего большого круга.':'\nЧем ближе, тем больнее.'),
+    [fireBtn({pid:o.pid},far||o.safe||D.me.dead>0),closeBtn()]);
 }
 function card(){
   const p=D.plants.find(x=>x.id===sel);if(!p)return close_();
@@ -197,6 +209,7 @@ function card(){
     const far=!pos||dist(p,pos)>ATTACK,max=Math.min(m.limit,m.wasps);
     let i=$('cnt');const v=i?i.value:max;
     i=document.createElement('input');i.id='cnt';i.type='number';i.min=1;i.max=max;i.value=Math.min(v,max)||'';i.placeholder='Сколько ос';
+    b.push(fireBtn({id:p.id},far||wilted||m.dead>0));
     b.push({el:i});
     b.push({t:'🐝 Напасть (есть '+m.wasps+', за налёт до '+m.limit+')',off:far||!max,f:()=>{const n=+$('cnt').value;close_();api('attack',{id:p.id,n})}});
     if(far)text+='\nГрядка вне твоего большого круга.';
@@ -212,7 +225,7 @@ function profile(){
   const m=D.me,next=m.level>=30?null:50*m.level*m.level;
   const text='⭐ Уровень '+m.level+(next?' · опыт '+m.xp+' / '+next:' (максимум)')+
     '\n🍯 '+m.honey+'   💎 '+m.gems+'   🪷 '+m.lotus+
-    '\n\n❤️ ХП 100 · реген 1 в сек\n💥 Урон 20 · ⚛️ крит ×1\n(бой игрока будет на следующем этапе)'+
+    '\n\n❤️ ХП '+m.hp+' / '+m.maxhp+' · реген 1 в сек\n💥 Урон 20 · 3 удара в сек · ⚛️ крит 10% (×2)'+
     '\n\n🐝 Осы '+m.wlvl+' уровня: '+m.wasps+' шт.'+(m.wlvl<8?'\nДо следующего: сжечь '+PLANTS[m.wlvl-1][0]+' '+m.wkills+'/9 или одну '+PLANTS[m.wlvl][0]:'')+
     '\nЗа один налёт: до '+m.limit+
     '\n\n🌱 Грядки: '+mine().length+'/25\n🎒 Инвентарь: 💧 '+m.drips+'  🏠 '+m.caps+'  ✨ '+m.pollens;
@@ -229,14 +242,16 @@ function render(){
   D.plants.forEach(p=>{
     const wilted=p.wilt!=null,bg=sel===p.id?'#c60':p.mine?'#000a':'#a02020';
     L.marker(ll(p),{icon:icon((wilted?'🥀':PLANTS[tier(p.lvl)][0])+'<small style="background:'+bg+'">'+p.lvl+(p.bots?' 🤖'+p.bots:'')+(p.mine&&p.store>=p.cap?' · полон':'')+'</small>')})
-      .on('click',()=>{sel=p.id;ghost=null;card();render()}).addTo(layer);
+      .on('click',()=>{if(aim&&aim.id!==p.id)aim=null;sel=p.id;ghost=null;card();render()}).addTo(layer);
   });
   D.lotuses.forEach(f=>L.marker(ll(f),{icon:icon('🪷'),interactive:false}).addTo(layer));
-  D.players.forEach(o=>L.marker(ll(o),{icon:icon(esc(o.ava)+'<small>'+esc(o.nick)+'</small>'),interactive:false}).addTo(layer));
+  D.drops.forEach(f=>L.marker(ll(f),{icon:icon('🍯<small>'+f.honey+'</small>'),interactive:false}).addTo(layer));
+  D.players.forEach(o=>L.marker(ll(o),{icon:icon(esc(o.ava)+'<small>'+esc(o.nick)+' · ❤️'+o.hp+(o.safe?' 🛡️':'')+'</small>'),zIndexOffset:500})
+    .on('click',()=>{if(aim&&aim.pid!==o.pid)aim=null;sel=null;ghost=null;who=o.pid;player()}).addTo(layer));
   drawWasps();
   if(ghost)L.marker(ll(ghost),{icon:icon('📍'),interactive:false}).addTo(layer);
   if(pos){circle(pos,ATTACK,'#e0605a');circle(pos,GARDEN,'#5fbf5f');
-    L.marker(ll(pos),{icon:icon(esc(D.me.ava)+'<small>'+esc(D.me.nick)+'</small>'),interactive:false,zIndexOffset:1000}).addTo(layer)}
+    L.marker(ll(pos),{icon:icon((D.me.dead>0?'💀':esc(D.me.ava))+'<small>'+esc(D.me.nick)+'</small>'),interactive:false,zIndexOffset:1000}).addTo(layer)}
   ui();
 }
 function drawWasps(){
@@ -248,14 +263,15 @@ function drawWasps(){
 }
 function ui(){
   const m=D&&D.me,my=mine(),ready=readyNear();
-  $('res').textContent=m?'🍯 '+m.honey+'  🪷 '+m.lotus+'  💎 '+m.gems:'';
+  $('res').textContent=m?'❤️ '+m.hp+'  🍯 '+m.honey+'  🪷 '+m.lotus+'  💎 '+m.gems:'';
   $('count').textContent=m?'Ур. '+m.level+' · '+my.length+'/25':'';
   const s=SEASONS[Math.floor(Date.now()/6048e5)%4];
   const raid=D&&(D.attacks||[]).some(a=>a.atme);
   $('season').textContent=raid?'⚠️ На твою грядку летят осы!':s[0]+' · мёд x'+s[1]+(D?' · онлайн: '+(D.players.length+1):'');
   $('season').style.background=raid?'#a02020':'';
   const a=$('act');a.disabled=false;
-  if(!pos){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching||!m}
+  if(m&&m.dead>0){a.textContent='💀 Возрождение '+Math.ceil(m.dead)+' с';a.disabled=true}
+  else if(!pos){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching||!m}
   else if(ready>0)a.textContent='Собрать '+ready+' мёда';
   else if(my.length<25){a.textContent='Посадить ('+price()+' 🍯)';a.disabled=!m}
   else{a.textContent='Подойди к своим грядкам';a.disabled=true}
@@ -294,9 +310,9 @@ $('act').onclick=()=>{
   if(!pos){gps();return}
   if(readyNear()>0)api('collect');else askPlant({...pos});
 };
-$('prof').onclick=()=>{sel=null;ghost=null;profile()};
-$('quests').onclick=()=>{sel=null;ghost=null;quests()};
-$('shop').onclick=()=>{sel=null;ghost=null;shop()};
+$('prof').onclick=()=>{aim=null;sel=null;ghost=null;profile()};
+$('quests').onclick=()=>{aim=null;sel=null;ghost=null;quests()};
+$('shop').onclick=()=>{aim=null;sel=null;ghost=null;shop()};
 $('boost').onclick=()=>api('boost');
 $('home').onclick=()=>{if(pos)map.setView(ll(pos),16);else say('Сначала включи GPS.')};
 ['🐝','🐞','🦋','🐌','🐸','🦊','🐻','🐱'].forEach(a=>{
