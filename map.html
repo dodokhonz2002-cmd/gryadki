@@ -43,194 +43,152 @@ button:disabled{opacity:.35}
 </div>
 <footer>
   <div id="msg">Включи GPS, чтобы появиться на карте.</div>
+  <button id="boost" style="display:none;width:100%;margin-bottom:8px"></button>
   <div class="row">
     <button id="act">Включить GPS</button>
     <button id="up" disabled>Выбери растение</button>
   </div>
+  <div class="row">
+    <button id="del" style="display:none;background:#e0605a">Удалить грядку</button>
+  </div>
 </footer>
 <script>
+const URL_='https://esulddjzandcedatczeq.supabase.co/rest/v1/rpc/game';
+const KEY_='sb_publishable_2cdQxCBSXn8a_gojSyb1QA_-g0v11wL'; // публичный ключ, его можно показывать
 const $=id=>document.getElementById(id);
 const tg=window.Telegram&&window.Telegram.WebApp;
 if(tg&&tg.initData){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes()}
-const TEST=location.search.includes('test'); // ?test=1: ходить тапами
+const TEST=location.search.includes('test');
 
-// Игровое поле: Кремль и Китай-город, 3 x 4 км
 const W=3000,H=4000,LAT0=55.7535,LON0=37.6250,MY=110540;
 const MX0=111320*Math.cos(LAT0*Math.PI/180);
 const SOUTH=LAT0-H/2/MY, WEST=LON0-W/2/MX0;
-const INNER_W=W-400,INNER_H=H-400;                  // 400 = два радиуса малого круга
-const GARDEN=200,ATTACK=500,MAXP=25,GAP=15,PICK=30;
+const GARDEN=200,ATTACK=500,INNER_W=W-400,INNER_H=H-400;
 const mod=(a,n)=>((a%n)+n)%n;
-// реальная точка из любого города -> метры на поле
+function inside(x,y){return {x:GARDEN+mod(x-GARDEN,INNER_W),y:GARDEN+mod(y-GARDEN,INNER_H)}}
 function toField(lat,lon){
   const k=111320*Math.cos(Math.round(lat)*Math.PI/180);
   return inside(lon*k-WEST*MX0,lat*MY-SOUTH*MY);
 }
-// малый круг не выходит за границу: вместо этого игрока перекидывает на другой край
-function inside(x,y){return {x:GARDEN+mod(x-GARDEN,INNER_W),y:GARDEN+mod(y-GARDEN,INNER_H)}}
 const ll=p=>[SOUTH+p.y/MY,WEST+p.x/MX0];
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-
-// Растения: каждые 10 уровней новое
 const PLANTS=[['🌼','Ромашка'],['🌻','Подсолнух'],['🌹','Роза'],['🌺','Гибискус'],['🪴','Горшечный куст'],['🌴','Пальма'],['🌳','Дуб'],['🌲','Ёлка']];
-const MAXL=79;
 const tier=l=>Math.floor(l/10);
-const rate=l=>Math.round((10+2*(l-1))*(1+.15*tier(l)));          // мёда в час
 const upCost=l=>tier(l+1)>tier(l)?{lotus:tier(l+1)}:{honey:Math.round(30*Math.pow(1.06,l-1))};
-const plantCost=n=>20+10*n;                                        // n = сколько уже посажено
-const cap=l=>rate(l)*8;
-
-// Сезоны по неделе. Зимой мёда 30%, кроме ёлки (70+)
-const WEEK=6048e5;
 const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]];
-const seasonAt=t=>Math.floor(t/WEEK)%4;
-const mult=(l,s)=>s===3&&l>=70?1:SEASONS[s][1];
-function grow(p,now){
-  let t=p.t;
-  while(t<now&&p.store<cap(p.l)){
-    const end=Math.min(now,(Math.floor(t/WEEK)+1)*WEEK);
-    p.store=Math.min(cap(p.l),p.store+rate(p.l)*mult(p.l,seasonAt(t))*(end-t)/36e5);
-    t=end;
-  }
-  p.t=Math.max(p.t,now);
+
+let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0;
+const say=t=>$('msg').textContent=t;
+// запросы идут по одному, чтобы ответы не перепутались
+function api(action,args={}){
+  const run=async()=>{
+    const r=await fetch(URL_,{method:'POST',headers:{apikey:KEY_,'Content-Type':'application/json'},
+      body:JSON.stringify({init_data:(tg&&tg.initData)||'',action,args})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
+    if(j.need_join){$('hello').style.display='flex';return}
+    D=j;$('hello').style.display='none';if(j.msg)say(j.msg);render();
+  };
+  busy=busy.then(run).catch(e=>say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message));
+  return busy;
 }
 
-const KEY='gryadki_map2'+(TEST?'_test':'');
-let S={honey:100,lotus:0,garden:null,plants:[],day:'',got:0,flowers:[],nick:'',ava:'🐝'};
-try{S={...S,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const say=t=>$('msg').textContent=t;
-let me=null,sel=null,watching=false;
-
 const bounds=[ll({x:0,y:0}),ll({x:W,y:H})];
-const M=700; // сколько метров карты видно за границей
-const view=[ll({x:-M,y:-M}),ll({x:W+M,y:H+M})];
+const M=700, view=[ll({x:-M,y:-M}),ll({x:W+M,y:H+M})];
 const map=L.map('map',{minZoom:13,maxZoom:18,maxBounds:view,maxBoundsViscosity:1}).setView([LAT0,LON0],15);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© участники OpenStreetMap'}).addTo(map);
 const corners=(a,b)=>[[a[0],a[1]],[a[0],b[1]],[b[0],b[1]],[b[0],a[1]]];
-// затемнение за границей
 L.polygon([corners(ll({x:-9000,y:-9000}),ll({x:W+9000,y:H+9000})),corners(...bounds)],{stroke:false,fillColor:'#000',fillOpacity:.4,interactive:false}).addTo(map);
 L.rectangle(bounds,{color:'#f2b632',weight:3,fill:false,interactive:false}).addTo(map);
 const layer=L.layerGroup().addTo(map);
-const icon=(html)=>L.divIcon({html:'<div class="ico">'+html+'</div>',className:'',iconSize:[40,44],iconAnchor:[20,22]});
-function circle(p,r,color){L.circle(ll(p),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(layer)}
-const esc=t=>t.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-const inGarden=p=>S.garden&&dist(p,S.garden)<=GARDEN;
-
-function flowers(){
-  const day=new Date().toDateString();
-  if(S.day!==day){S.day=day;S.got=0;S.flowers=[]}
-  // до 3 лотосов в день, в радиусе 500 м от игрока
-  while(me&&S.got+S.flowers.length<3){
-    const a=Math.random()*2*Math.PI,d=80+Math.random()*(ATTACK-80);
-    const f={x:me.x+Math.cos(a)*d,y:me.y+Math.sin(a)*d};
-    // цветок только там, куда игрок может дойти
-    if(f.x>=GARDEN&&f.x<=W-GARDEN&&f.y>=GARDEN&&f.y<=H-GARDEN)S.flowers.push(f);
-  }
-  if(!me)return;
-  S.flowers=S.flowers.filter(f=>{
-    if(dist(f,me)>PICK)return true;
-    S.lotus++;S.got++;say('Нашёл особый цветок! +1 🪷');return false;
-  });
-}
+const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const icon=html=>L.divIcon({html:'<div class="ico">'+html+'</div>',className:'',iconSize:[40,44],iconAnchor:[20,22]});
+const circle=(p,r,color)=>L.circle(ll(p),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(layer);
+const near=p=>pos&&dist(p,pos)<=GARDEN;
+const info=p=>(p.mine?'':'Грядка игрока '+p.nick+': ')+PLANTS[tier(p.lvl)][1]+' ур. '+p.lvl+' · ХП '+p.hp+
+  (p.mine?' · мёд '+p.store+'/'+p.cap+' · '+p.rate+' в час':'');
 
 function render(){
-  const now=Date.now();S.plants.forEach(p=>grow(p,now));
   layer.clearLayers();
-  if(S.garden)circle(S.garden,GARDEN,'#3f8a45');
-  S.plants.forEach(p=>{
-    const full=p.store>=cap(p.l);
-    L.marker(ll(p),{icon:icon(PLANTS[tier(p.l)][0]+'<small'+(p===sel?' style="background:#c60"':'')+'>'+p.l+(full?' · полон':'')+'</small>')})
-      .on('click',()=>{sel=p;render()}).addTo(layer);
+  if(!D)return ui();
+  if(sel)sel=D.plants.find(p=>p.id===sel.id)||null;
+  D.plants.forEach(p=>{
+    const bg=sel&&sel.id===p.id?'#c60':p.mine?'#000a':'#a02020';
+    L.marker(ll(p),{icon:icon(PLANTS[tier(p.lvl)][0]+'<small style="background:'+bg+'">'+p.lvl+(p.mine&&p.store>=p.cap?' · полон':'')+'</small>')})
+      .on('click',()=>{sel=p;say(info(p));render()}).addTo(layer);
   });
-  S.flowers.forEach(f=>L.marker(ll(f),{icon:icon('🪷'),interactive:false}).addTo(layer));
-  if(me){circle(me,ATTACK,'#e0605a');L.marker(ll(me),{icon:icon(S.ava+'<small>'+esc(S.nick)+'</small>'),interactive:false,zIndexOffset:1000}).addTo(layer)}
+  D.lotuses.forEach(f=>L.marker(ll(f),{icon:icon('🪷'),interactive:false}).addTo(layer));
+  D.players.forEach(o=>L.marker(ll(o),{icon:icon(esc(o.ava)+'<small>'+esc(o.nick)+'</small>'),interactive:false}).addTo(layer));
+  if(pos){circle(pos,ATTACK,'#e0605a');circle(pos,GARDEN,'#5fbf5f');
+    L.marker(ll(pos),{icon:icon(esc(D.me.ava)+'<small>'+esc(D.me.nick)+'</small>'),interactive:false,zIndexOffset:1000}).addTo(layer)}
   ui();
 }
+const mine=()=>D?D.plants.filter(p=>p.mine):[];
+const readyNear=()=>mine().filter(near).reduce((a,p)=>a+p.store,0);
 function ui(){
-  const ready=Math.floor(S.plants.reduce((a,p)=>a+p.store,0));
-  $('res').textContent='🍯 '+Math.floor(S.honey)+'  🪷 '+S.lotus;
-  $('count').textContent='Грядки: '+S.plants.length+'/'+MAXP;
-  const s=seasonAt(Date.now());
-  $('season').textContent=SEASONS[s][0]+' · мёд x'+SEASONS[s][1];
+  const m=D&&D.me, my=mine(), price=20+10*my.length, ready=readyNear();
+  $('res').textContent=m?'🍯 '+m.honey+'  🪷 '+m.lotus:'';
+  $('count').textContent='Грядки: '+my.length+'/25'+(D?' · онлайн: '+(D.players.length+1):'');
+  const s=SEASONS[Math.floor(Date.now()/6048e5)%4];
+  $('season').textContent=s[0]+' · мёд x'+s[1];
   const a=$('act');a.disabled=false;
-  if(!me){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching}
-  else if(!S.garden)a.textContent='Поставить сад здесь';
-  else if(!inGarden(me)){a.textContent='Вернись в сад за мёдом';a.disabled=true}
+  if(!pos){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching||!m}
   else if(ready>0)a.textContent='Собрать '+ready+' мёда';
-  else if(S.plants.length<MAXP){a.textContent='Посадить ('+plantCost(S.plants.length)+' 🍯)';a.disabled=S.honey<plantCost(S.plants.length)}
-  else{a.textContent='Мёд ещё копится';a.disabled=true}
+  else if(my.length<25){a.textContent='Посадить ('+price+' 🍯)';a.disabled=!m||m.honey<price}
+  else{a.textContent='Подойди к своим грядкам';a.disabled=true}
   const u=$('up');
-  if(!sel){u.textContent='Выбери растение';u.disabled=true}
-  else if(sel.l>=MAXL){u.textContent='Максимум';u.disabled=true}
-  else{
-    const c=upCost(sel.l),n=PLANTS[tier(sel.l+1)];
-    u.textContent=c.lotus?'В '+n[0]+' '+n[1]+' ('+c.lotus+' 🪷)':'Ур. '+(sel.l+1)+' ('+c.honey+' 🍯)';
-    u.disabled=!inGarden(me||{x:1e9,y:1e9})||(c.lotus?S.lotus<c.lotus:S.honey<c.honey);
-  }
-}
-function plant(at){
-  const price=plantCost(S.plants.length);
-  if(S.plants.length>=MAXP){say('Уже 25 грядок, это максимум.');return}
-  if(!inGarden(at)||!inGarden(me)){say('Сажать можно только в зелёном круге, находясь в нём.');return}
-  if(S.plants.some(p=>dist(p,at)<GAP)){say('Слишком близко к другой грядке. Тапни в другое место.');return}
-  if(S.honey<price){say('Не хватает мёда: нужно '+price+'.');return}
-  S.honey-=price;S.plants.push(sel={x:at.x,y:at.y,l:1,store:0,t:Date.now()});
-  say('Ромашка посажена.');save();render();
+  if(!sel||!sel.mine){u.textContent='Выбери свою грядку';u.disabled=true}
+  else if(sel.lvl>=79){u.textContent='Максимум';u.disabled=true}
+  else{const c=upCost(sel.lvl),n=PLANTS[tier(sel.lvl+1)];
+    u.textContent=c.lotus?'В '+n[0]+' ('+c.lotus+' 🪷)':'Ур. '+(sel.lvl+1)+' ('+c.honey+' 🍯)';
+    u.disabled=!near(sel)||(c.lotus?m.lotus<c.lotus:m.honey<c.honey)}
+  $('del').style.display=sel&&sel.mine?'block':'none';
+  const bb=$('boost'),pct=4*my.filter(p=>p.lvl>=50).length;
+  bb.style.display=pct?'block':'none';
+  if(m){bb.disabled=m.boost_left>0||m.boost_used;
+    bb.textContent=m.boost_left>0?'⚡ Буст: ещё '+Math.ceil(m.boost_left/60)+' мин':m.boost_used?'⚡ Буст будет завтра':'⚡ Буст +'+pct+'% на час'}
 }
 function move(p){
-  const first=!me;me=p;flowers();save();render();
-  if(first){map.setView(ll(me),16);say(S.garden?'Ты на карте.':'Встань там, где будет сад, и нажми кнопку.')}
+  pos=p;render();
+  if(!centered){centered=true;map.setView(ll(p),16)}
+  if(Date.now()-sent>2000){sent=Date.now();api('move',pos)}
 }
 function gps(){
-  if(TEST){move(S.garden?{x:S.garden.x,y:S.garden.y}:{x:W/2,y:H/2});say('Тест: тапай по карте, чтобы идти.');return}
-  if(!navigator.geolocation){say('GPS здесь недоступен. Открой ссылку в браузере.');return}
+  if(TEST){move(D&&D.me.x!=null?{x:D.me.x,y:D.me.y}:{x:W/2,y:H/2});say('Тест: тапай по карте, чтобы идти.');return}
+  if(!navigator.geolocation){say('GPS здесь недоступен.');return}
   watching=true;ui();
   navigator.geolocation.watchPosition(
-    p=>{if(p.coords.accuracy<=100)move(toField(p.coords.latitude,p.coords.longitude));else say('Слабый GPS-сигнал, выйди на открытое место.')},
+    p=>{if(p.coords.accuracy<=100)move(toField(p.coords.latitude,p.coords.longitude));else say('Слабый GPS-сигнал.')},
     ()=>{watching=false;say('Нет доступа к геолокации. Разреши его в настройках.');ui()},
     {enableHighAccuracy:true});
 }
 map.on('click',e=>{
+  if(!D||!pos)return;
   const p={x:(e.latlng.lng-WEST)*MX0,y:(e.latlng.lat-SOUTH)*MY};
   const out=p.x<0||p.x>W||p.y<0||p.y>H;
-  if(TEST&&me){
-    if(!out&&inGarden(p)&&inGarden(me)&&S.plants.length<MAXP)plant(p);else move(inside(p.x,p.y));
-  }else if(me&&S.garden){
-    if(out)say('За границей ставить ничего нельзя.');else plant(p);
-  }
+  if(!out&&near(p)&&mine().length<25)api('plant',p);
+  else if(TEST){pos=inside(p.x,p.y);render();api('move',pos)}
+  else if(out)say('За границей ставить ничего нельзя.');
 });
 $('act').onclick=()=>{
-  if(!me){gps();return}
-  if(!S.garden){S.garden={...me};say('Сад стоит. Тапни внутри зелёного круга, чтобы посадить ромашку.');save();render();return}
-  const ready=Math.floor(S.plants.reduce((a,p)=>a+p.store,0));
-  if(ready>0){S.honey+=ready;S.plants.forEach(p=>p.store=0);say('Собрано '+ready+' мёда.');save();render()}
-  else plant(me);
+  if(!pos){gps();return}
+  if(readyNear()>0)api('collect');else api('plant',pos);
 };
-$('up').onclick=()=>{
-  if(!sel||sel.l>=MAXL||!inGarden(me))return;
-  const c=upCost(sel.l);
-  if(c.lotus){if(S.lotus<c.lotus)return;S.lotus-=c.lotus}
-  else{if(S.honey<c.honey)return;S.honey-=c.honey}
-  grow(sel,Date.now());sel.l++;
-  say(PLANTS[tier(sel.l)][1]+', уровень '+sel.l+(sel.l===70?'. Теперь зима ей не страшна.':'.'));
-  save();render();
-};
-$('home').onclick=()=>{if(me)map.setView(ll(me),16);else say('Сначала включи GPS.')};
-const AVAS=['🐝','🐞','🦋','🐌','🐸','🦊','🐻','🐱'];
-AVAS.forEach(a=>{
-  const b=document.createElement('button');b.textContent=a;b.className=a===S.ava?'on':'';
-  b.onclick=()=>{S.ava=a;[...$('avas').children].forEach(c=>c.className=c===b?'on':'')};
+$('up').onclick=()=>{if(sel)api('upgrade',{id:sel.id}).then(()=>sel&&say(info(sel)))};
+$('del').onclick=()=>{if(sel&&confirm('Точно удалить эту грядку?'))api('delete',{id:sel.id})};
+$('boost').onclick=()=>api('boost');
+$('home').onclick=()=>{if(pos)map.setView(ll(pos),16);else say('Сначала включи GPS.')};
+['🐝','🐞','🦋','🐌','🐸','🦊','🐻','🐱'].forEach(a=>{
+  const b=document.createElement('button');b.textContent=a;b.className=a===ava?'on':'';
+  b.onclick=()=>{ava=a;[...$('avas').children].forEach(c=>c.className=c===b?'on':'')};
   $('avas').appendChild(b);
 });
-$('start').onclick=()=>{
-  const n=$('nick').value.trim();
-  if(n.length<2){$('nick').value='';$('nick').placeholder='Минимум 2 символа';return}
-  S.nick=n;$('hello').style.display='none';save();render();
-};
-if(!S.nick){$('hello').style.display='flex';$('nick').value=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.first_name||'').slice(0,16)}
-setInterval(()=>{render();save()},15000);
+$('nick').value=((tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.first_name)||'').slice(0,16);
+$('start').onclick=()=>api('join',{nick:$('nick').value.trim(),ava});
+// раз в 5 секунд сообщаем где мы и получаем свежую карту
+setInterval(()=>{if(document.hidden||!D)return;if(pos){sent=Date.now();api('move',pos)}else api('state')},5000);
 render();
+api('state');
 </script>
 </body>
 </html>
