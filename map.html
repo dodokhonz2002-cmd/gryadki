@@ -148,7 +148,7 @@ function api(action,args={}){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    const hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();
+    const hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();otherShots(j.shots);
     if(to)setTimeout(()=>shotFx(to,j.msg),aimPan());
     if(pos&&j.me.dead>0&&!deadWas)popup(pos,'☠️','hurt');
     else if(pos&&j.me.hp<hpWas)popup(pos,'-'+(hpWas-j.me.hp),'hurt');
@@ -224,14 +224,26 @@ function shotFx(to,msg){
   if(!to||!pos||!msg)return;
   const hit=msg.match(/Урон (\d+)/),kill=/Ты убил|уничтожена/.test(msg);
   if(!hit&&!kill)return;
-  const a=point(pos),b=point(to),turn=Math.atan2(b.y-a.y,b.x-a.x);
+  volley(to,pos);
+  const crit=msg.includes('крит');
+  popup(to,kill?'☠️':'-'+hit[1]+(crit?' крит!':''),crit?'crit':'',300);
+}
+function volley(to,from){
+  const a=point(from),b=point(to),turn=Math.atan2(b.y-a.y,b.x-a.x);
   for(let i=0;i<3;i++){
     fx('bullet','',[{transform:`translate(${a.x}px,${a.y}px) rotate(${turn}rad)`},{transform:`translate(${b.x}px,${b.y}px) rotate(${turn}rad)`}],260,i*200);
     fx('boom','💥',[{transform:`translate(${b.x}px,${b.y}px) scale(.3)`,opacity:0},{transform:`translate(${b.x}px,${b.y}px) scale(.9)`,opacity:1,offset:.3},
       {transform:`translate(${b.x}px,${b.y}px) scale(.5)`,opacity:0}],220,260+i*200);
   }
-  const crit=msg.includes('крит');
-  popup(to,kill?'☠️':'-'+hit[1]+(crit?' крит!':''),crit?'crit':'',300);
+}
+// чужие выстрелы: каждый залп показываем один раз
+const seenShots=new Set();
+function otherShots(list){
+  for(const h of list||[]){
+    if(seenShots.has(h.id))continue;
+    seenShots.add(h.id);
+    if(!document.hidden)volley({x:h.x1,y:h.y1},{x:h.x0,y:h.y0});
+  }
 }
 // сдвигаем карту, чтобы бой не прятался под карточкой
 function showFight(to){
