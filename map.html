@@ -29,6 +29,16 @@ button{flex:1;padding:12px 6px;border:0;border-radius:10px;background:#f2b632;co
 button:disabled{opacity:.35}
 .ico{font-size:24px;line-height:30px;text-align:center;white-space:nowrap;text-shadow:0 1px 3px #000}
 .ico small{display:block;font:700 10px system-ui;color:#fff;background:#000a;border-radius:6px;line-height:13px}
+#msg{max-height:80px;overflow:auto}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:75dvh;overflow:auto;z-index:1500;display:none;flex-direction:column;gap:10px;background:#2c3f2e;border-radius:16px 16px 0 0;padding:16px;box-shadow:0 -4px 20px #000a}
+#sbody{white-space:pre-line;line-height:1.6}
+#sbtns{display:flex;flex-direction:column;gap:8px}
+#sbtns button{flex:none}
+#sbtns button.red{background:#e0605a}
+#sbtns button.gray{background:#9aa89a}
+#sbtns input,#sbtns select{padding:12px;border-radius:10px;border:0;font:16px system-ui}
+#slots{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;max-height:150px;overflow:auto}
+#slots div{aspect-ratio:1;border-radius:8px;background:#1e2b1f;border:1px dashed #6b8a6e;display:flex;align-items:center;justify-content:center;font-size:22px}
 </style>
 </head>
 <body>
@@ -43,15 +53,17 @@ button:disabled{opacity:.35}
 </div>
 <footer>
   <div id="msg">Включи GPS, чтобы появиться на карте.</div>
-  <button id="boost" style="display:none;width:100%;margin-bottom:8px"></button>
   <div class="row">
     <button id="act">Включить GPS</button>
-    <button id="up" disabled>Выбери растение</button>
+    <button id="prof">👤 Профиль</button>
   </div>
-  <div class="row">
-    <button id="del" style="display:none;background:#e0605a">Удалить грядку</button>
+  <div class="row" style="margin-top:8px">
+    <button id="quests">📋 Задания</button>
+    <button id="shop">🛒 Лавка</button>
   </div>
+  <button id="boost" style="display:none;width:100%;margin-top:8px"></button>
 </footer>
+<div id="sheet"><b id="stitle"></b><div id="sbody"></div><div id="sbtns"></div></div>
 <script>
 const URL_='https://esulddjzandcedatczeq.supabase.co/rest/v1/rpc/game';
 const KEY_='sb_publishable_2cdQxCBSXn8a_gojSyb1QA_-g0v11wL'; // публичный ключ, его можно показывать
@@ -77,7 +89,7 @@ const tier=l=>Math.floor(l/10);
 const upCost=l=>tier(l+1)>tier(l)?{lotus:tier(l+1)}:{honey:Math.round(30*Math.pow(1.06,l-1))};
 const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]];
 
-let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0;
+let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0,got=0,sheet=null,ghost=null;
 const say=t=>$('msg').textContent=t;
 // запросы идут по одному, чтобы ответы не перепутались
 function api(action,args={}){
@@ -87,7 +99,7 @@ function api(action,args={}){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    D=j;$('hello').style.display='none';if(j.msg)say(j.msg);render();
+    D=j;got=Date.now();$('hello').style.display='none';if(j.msg)say(j.msg);render();if(sheet==='card')card();else if(sheet==='profile')profile();else if(sheet==='quests')quests();else if(sheet==='shop')shop();
   };
   busy=busy.then(run).catch(e=>say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message));
   return busy;
@@ -105,44 +117,151 @@ const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const icon=html=>L.divIcon({html:'<div class="ico">'+html+'</div>',className:'',iconSize:[40,44],iconAnchor:[20,22]});
 const circle=(p,r,color)=>L.circle(ll(p),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(layer);
 const near=p=>pos&&dist(p,pos)<=GARDEN;
-const info=p=>(p.mine?'':'Грядка игрока '+p.nick+': ')+PLANTS[tier(p.lvl)][1]+' ур. '+p.lvl+' · ХП '+p.hp+
-  (p.mine?' · мёд '+p.store+'/'+p.cap+' · '+p.rate+' в час':'');
+const mine=()=>D?D.plants.filter(p=>p.mine):[];
+const readyNear=()=>mine().filter(p=>near(p)&&p.wilt==null).reduce((a,p)=>a+p.store,0);
+const price=()=>20+10*mine().length;
+const clock=t=>t>3600?Math.ceil(t/3600)+' ч':Math.ceil(t/60)+' мин';
+
+// ---- нижняя панель ----
+function slots(p){
+  const g=document.createElement('div');g.id='slots';
+  const full=[...Array(p.bots).fill('🤖'),...Array(p.m1).fill('💧'),...Array(p.m2).fill('🏠'),...Array(p.m3).fill('✨')];
+  for(let i=0;i<p.lvl;i++){const c=document.createElement('div');c.textContent=full[i]||'';g.appendChild(c)}
+  return g;
+}
+const TITLES=['Новичок','','','Медонос','','','Пасечник','','','Хранитель роя','','','Мастер мёда','','','Повелитель пчёл','','','','Легенда грядок'];
+function quests(){
+  const m=D.me,b=[];
+  for(const q of m.quests)b.push({t:(q.week?'Неделя · ':'Сегодня · ')+q.text+' '+q.n+'/'+q.need+' · '+q.honey+' 🍯 '+q.xp+' опыта'+(q.done?' ✅':q.n>=q.need?' · ЗАБРАТЬ':''),
+    off:q.done||q.n<q.need,f:()=>api('claim',{key:q.key})});
+  let text='Награды за уровни (у тебя '+m.level+'):';
+  for(let l=2;l<=30;l++)text+='\n'+(l<=m.level?'✅':'🔒')+' Ур. '+l+': '+(l%5?5:10)+' 💎, '+25*l+' 🍯'+(l%5===0?', 3 🪷':l%3===0?', 1 🪷':'')+(TITLES[l-1]?', «'+TITLES[l-1]+'»':'');
+  const list=document.createElement('div');list.textContent=text;list.style.whiteSpace='pre-line';
+  b.push({el:list},closeBtn());
+  open_('quests','📋 Задания и награды','',b);
+}
+function shop(){
+  const m=D.me,buy=(t,item,off)=>({t,off,f:()=>api('buy',{item})});
+  const once=(name,id,cost,lvl)=>buy(name+' · '+(m.items[id]?'есть ✅':m.level<lvl?'с '+lvl+' уровня':cost+' 💎'),id,m.items[id]||m.level<lvl||m.gems<cost);
+  const n=40*m.wlvl,wasps=k=>({t:'🐝 Осы ×'+k+' ('+k*n+' 🍯)',off:m.honey<k*n,f:()=>api('buy_wasps',{n:k})});
+  open_('shop','🛒 Лавка','🍯 '+m.honey+'   💎 '+m.gems+'   🪷 '+m.lotus+'\nВ инвентаре: 💧'+m.drips+'  🏠'+m.caps+'  ✨'+m.pollens+'\nБот-страж покупается в карточке грядки.',[
+    buy('💧 Капельный полив +100% (10 💎)','drip',m.gems<10),
+    buy('🏠 Скрафтить колпак +300% (3 💧 + 20 💎)','cap',m.drips<3||m.gems<20),
+    buy('✨ Скрафтить пыльцу +900% (3 🏠 + 20 💎)','pollen',m.caps<3||m.gems<20),
+    buy('🪷 Особый цветок (3 💎)','lotus',m.gems<3),
+    wasps(5),wasps(20),
+    once('🍀 Клеверный амулет: мёда +15%','clover',12,2),
+    once('🛢️ Дубовая бочка: мёда +20%','barrel',15,4),
+    once('🌞 Солнечный амулет: мёда +30%','sun',30,7),
+    once('👑 Золотая корона: мёда +25%','crown',40,10),
+    closeBtn()]);
+}
+function open_(kind,title,body,buttons){
+  sheet=kind;$('stitle').textContent=title;$('sbody').textContent=body;
+  const box=$('sbtns');box.innerHTML='';
+  for(const b of buttons){
+    if(b.el){box.appendChild(b.el);continue}
+    const e=document.createElement('button');e.textContent=b.t;e.className=b.c||'';e.disabled=!!b.off;e.onclick=b.f;box.appendChild(e);
+  }
+  $('sheet').style.display='flex';
+}
+function close_(){sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
+const closeBtn=()=>({t:'Закрыть',c:'gray',f:close_});
+
+// подтверждение посадки, чтобы случайный тап не тратил мёд
+function askPlant(p){
+  sel=null;ghost=p;
+  open_('plant','Посадить ромашку здесь?','Цена: '+price()+' мёда. У тебя: '+D.me.honey+'.',[
+    {t:'Да, посадить',off:D.me.honey<price(),f:()=>{const at=ghost;close_();api('plant',at)}},
+    {t:'Отмена',c:'gray',f:close_}]);
+  render();
+}
+function card(){
+  const p=D.plants.find(x=>x.id===sel);if(!p)return close_();
+  const m=D.me,wilted=p.wilt!=null,close=near(p),kind=PLANTS[tier(p.lvl)];
+  const used=p.bots+p.m1+p.m2+p.m3,free=used<p.lvl;
+  let text='❤️ ХП '+p.hp+' / '+p.maxhp+' (реген 5% в минуту)\n🎒 Слоты: занято '+used+' из '+p.lvl+' (боты и моды)';
+  if(p.mine)text+='\n🍯 '+p.store+' / '+p.cap+' · '+p.rate+' в час';
+  if(wilted)text='🥀 Увяла. Пропадёт через '+clock(p.wilt)+'.';
+  const b=[];
+  if(!wilted)b.push({el:slots(p)});
+  if(wilted)b.push({t:'Восстановить ('+p.restore+' 🍯)',off:!close||m.honey<p.restore,f:()=>api('restore',{id:p.id})});
+  else if(p.mine){
+    if(p.lvl<79){const c=upCost(p.lvl),n=PLANTS[tier(p.lvl+1)];
+      b.push({t:c.lotus?'В '+n[0]+' '+n[1]+' ('+c.lotus+' 🪷)':'Улучшить до ур. '+(p.lvl+1)+' ('+c.honey+' 🍯)',
+        off:!close||(c.lotus?m.lotus<c.lotus:m.honey<c.honey),f:()=>api('upgrade',{id:p.id})})}
+    b.push({t:'Поставить бота-стража (150 🍯)',off:!close||m.honey<150||!free||p.bots>=10,f:()=>api('bot',{id:p.id})});
+    for(const [kind,name,have] of [['drip','💧 Полив',m.drips],['cap','🏠 Колпак',m.caps],['pollen','✨ Пыльцу',m.pollens]])
+      if(have)b.push({t:'Поставить '+name+' (есть '+have+')',off:!close||!free,f:()=>api('mod',{id:p.id,kind})});
+  }else{
+    const far=!pos||dist(p,pos)>ATTACK,max=Math.min(m.limit,m.wasps);
+    let i=$('cnt');const v=i?i.value:max;
+    i=document.createElement('input');i.id='cnt';i.type='number';i.min=1;i.max=max;i.value=Math.min(v,max)||'';i.placeholder='Сколько ос';
+    b.push({el:i});
+    b.push({t:'🐝 Напасть (есть '+m.wasps+', за налёт до '+m.limit+')',off:far||!max,f:()=>{const n=+$('cnt').value;close_();api('attack',{id:p.id,n})}});
+    if(far)text+='\nГрядка вне твоего большого круга.';
+  }
+  if(!close&&(p.mine||wilted))text+='\nПодойди ближе, чтобы она была в зелёном круге.';
+  if(p.mine)b.push({t:'Удалить грядку',c:'red',f:()=>{if(confirm('Точно удалить эту грядку?')){close_();api('delete',{id:p.id})}}});
+  b.push(closeBtn());
+  // не перерисовываем, пока человек вводит число
+  if(document.activeElement&&document.activeElement.id==='cnt')return;
+  open_('card',kind[0]+' '+kind[1]+' '+p.lvl+' ур.'+(p.mine?'':' · '+p.nick),text,b);
+}
+function profile(){
+  const m=D.me,next=m.level>=30?null:50*m.level*m.level;
+  const text='⭐ Уровень '+m.level+(next?' · опыт '+m.xp+' / '+next:' (максимум)')+
+    '\n🍯 '+m.honey+'   💎 '+m.gems+'   🪷 '+m.lotus+
+    '\n\n❤️ ХП 100 · реген 1 в сек\n💥 Урон 20 · ⚛️ крит ×1\n(бой игрока будет на следующем этапе)'+
+    '\n\n🐝 Осы '+m.wlvl+' уровня: '+m.wasps+' шт.'+(m.wlvl<8?'\nДо следующего: сжечь '+PLANTS[m.wlvl-1][0]+' '+m.wkills+'/9 или одну '+PLANTS[m.wlvl][0]:'')+
+    '\nЗа один налёт: до '+m.limit+
+    '\n\n🌱 Грядки: '+mine().length+'/25\n🎒 Инвентарь: 💧 '+m.drips+'  🏠 '+m.caps+'  ✨ '+m.pollens;
+  const price1=40*m.wlvl;
+  const buy=n=>({t:'Купить '+n+' ос ('+n*price1+' 🍯)',off:m.honey<n*price1,f:()=>api('buy_wasps',{n})});
+  open_('profile',m.ava+' '+m.nick,text,[buy(1),buy(5),buy(20),{t:'✏️ Изменить ник и аватарку',c:'gray',f:()=>{
+    close_();ava=m.ava;[...$('avas').children].forEach(c=>c.className=c.textContent===ava?'on':'');
+    $('nick').value=m.nick;$('start').textContent='Сохранить';$('hello').style.display='flex'}},closeBtn()]);
+}
 
 function render(){
   layer.clearLayers();
   if(!D)return ui();
-  if(sel)sel=D.plants.find(p=>p.id===sel.id)||null;
   D.plants.forEach(p=>{
-    const bg=sel&&sel.id===p.id?'#c60':p.mine?'#000a':'#a02020';
-    L.marker(ll(p),{icon:icon(PLANTS[tier(p.lvl)][0]+'<small style="background:'+bg+'">'+p.lvl+(p.mine&&p.store>=p.cap?' · полон':'')+'</small>')})
-      .on('click',()=>{sel=p;say(info(p));render()}).addTo(layer);
+    const wilted=p.wilt!=null,bg=sel===p.id?'#c60':p.mine?'#000a':'#a02020';
+    L.marker(ll(p),{icon:icon((wilted?'🥀':PLANTS[tier(p.lvl)][0])+'<small style="background:'+bg+'">'+p.lvl+(p.bots?' 🤖'+p.bots:'')+(p.mine&&p.store>=p.cap?' · полон':'')+'</small>')})
+      .on('click',()=>{sel=p.id;ghost=null;card();render()}).addTo(layer);
   });
   D.lotuses.forEach(f=>L.marker(ll(f),{icon:icon('🪷'),interactive:false}).addTo(layer));
   D.players.forEach(o=>L.marker(ll(o),{icon:icon(esc(o.ava)+'<small>'+esc(o.nick)+'</small>'),interactive:false}).addTo(layer));
+  drawWasps();
+  if(ghost)L.marker(ll(ghost),{icon:icon('📍'),interactive:false}).addTo(layer);
   if(pos){circle(pos,ATTACK,'#e0605a');circle(pos,GARDEN,'#5fbf5f');
     L.marker(ll(pos),{icon:icon(esc(D.me.ava)+'<small>'+esc(D.me.nick)+'</small>'),interactive:false,zIndexOffset:1000}).addTo(layer)}
   ui();
 }
-const mine=()=>D?D.plants.filter(p=>p.mine):[];
-const readyNear=()=>mine().filter(near).reduce((a,p)=>a+p.store,0);
+function drawWasps(){
+  const passed=(Date.now()-got)/1000;
+  (D.attacks||[]).forEach(a=>{
+    const k=Math.min(1,(a.age+passed)/Math.max(1,a.dur));
+    L.marker(ll({x:a.x0+(a.x1-a.x0)*k,y:a.y0+(a.y1-a.y0)*k}),{icon:icon('🐝💢<small style="background:'+(a.atme?'#a02020':'#000a')+'">×'+a.n+'</small>'),interactive:false}).addTo(layer);
+  });
+}
 function ui(){
-  const m=D&&D.me, my=mine(), price=20+10*my.length, ready=readyNear();
-  $('res').textContent=m?'🍯 '+m.honey+'  🪷 '+m.lotus:'';
-  $('count').textContent='Грядки: '+my.length+'/25'+(D?' · онлайн: '+(D.players.length+1):'');
+  const m=D&&D.me,my=mine(),ready=readyNear();
+  $('res').textContent=m?'🍯 '+m.honey+'  🪷 '+m.lotus+'  💎 '+m.gems:'';
+  $('count').textContent=m?'Ур. '+m.level+' · '+my.length+'/25':'';
   const s=SEASONS[Math.floor(Date.now()/6048e5)%4];
-  $('season').textContent=s[0]+' · мёд x'+s[1];
+  const raid=D&&(D.attacks||[]).some(a=>a.atme);
+  $('season').textContent=raid?'⚠️ На твою грядку летят осы!':s[0]+' · мёд x'+s[1]+(D?' · онлайн: '+(D.players.length+1):'');
+  $('season').style.background=raid?'#a02020':'';
   const a=$('act');a.disabled=false;
   if(!pos){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching||!m}
   else if(ready>0)a.textContent='Собрать '+ready+' мёда';
-  else if(my.length<25){a.textContent='Посадить ('+price+' 🍯)';a.disabled=!m||m.honey<price}
+  else if(my.length<25){a.textContent='Посадить ('+price()+' 🍯)';a.disabled=!m}
   else{a.textContent='Подойди к своим грядкам';a.disabled=true}
-  const u=$('up');
-  if(!sel||!sel.mine){u.textContent='Выбери свою грядку';u.disabled=true}
-  else if(sel.lvl>=79){u.textContent='Максимум';u.disabled=true}
-  else{const c=upCost(sel.lvl),n=PLANTS[tier(sel.lvl+1)];
-    u.textContent=c.lotus?'В '+n[0]+' ('+c.lotus+' 🪷)':'Ур. '+(sel.lvl+1)+' ('+c.honey+' 🍯)';
-    u.disabled=!near(sel)||(c.lotus?m.lotus<c.lotus:m.honey<c.honey)}
-  $('del').style.display=sel&&sel.mine?'block':'none';
+  $('prof').disabled=!m;$('shop').disabled=!m;$('quests').disabled=!m;
+  const ready_q=m?m.quests.filter(q=>!q.done&&q.n>=q.need).length:0;
+  $('quests').textContent='📋 Задания'+(ready_q?' ('+ready_q+')':'');
   const bb=$('boost'),pct=4*my.filter(p=>p.lvl>=50).length;
   bb.style.display=pct?'block':'none';
   if(m){bb.disabled=m.boost_left>0||m.boost_used;
@@ -166,16 +285,18 @@ map.on('click',e=>{
   if(!D||!pos)return;
   const p={x:(e.latlng.lng-WEST)*MX0,y:(e.latlng.lat-SOUTH)*MY};
   const out=p.x<0||p.x>W||p.y<0||p.y>H;
-  if(!out&&near(p)&&mine().length<25)api('plant',p);
+  if(sheet){close_();return}
+  if(!out&&near(p)&&mine().length<25)askPlant(p);
   else if(TEST){pos=inside(p.x,p.y);render();api('move',pos)}
   else if(out)say('За границей ставить ничего нельзя.');
 });
 $('act').onclick=()=>{
   if(!pos){gps();return}
-  if(readyNear()>0)api('collect');else api('plant',pos);
+  if(readyNear()>0)api('collect');else askPlant({...pos});
 };
-$('up').onclick=()=>{if(sel)api('upgrade',{id:sel.id}).then(()=>sel&&say(info(sel)))};
-$('del').onclick=()=>{if(sel&&confirm('Точно удалить эту грядку?'))api('delete',{id:sel.id})};
+$('prof').onclick=()=>{sel=null;ghost=null;profile()};
+$('quests').onclick=()=>{sel=null;ghost=null;quests()};
+$('shop').onclick=()=>{sel=null;ghost=null;shop()};
 $('boost').onclick=()=>api('boost');
 $('home').onclick=()=>{if(pos)map.setView(ll(pos),16);else say('Сначала включи GPS.')};
 ['🐝','🐞','🦋','🐌','🐸','🦊','🐻','🐱'].forEach(a=>{
@@ -184,8 +305,9 @@ $('home').onclick=()=>{if(pos)map.setView(ll(pos),16);else say('Сначала �
   $('avas').appendChild(b);
 });
 $('nick').value=((tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.first_name)||'').slice(0,16);
-$('start').onclick=()=>api('join',{nick:$('nick').value.trim(),ava});
+$('start').onclick=()=>api(D?'profile':'join',{nick:$('nick').value.trim(),ava});
 // раз в 5 секунд сообщаем где мы и получаем свежую карту
+setInterval(()=>{if(D&&(D.attacks||[]).length)render()},1000);
 setInterval(()=>{if(document.hidden||!D)return;if(pos){sent=Date.now();api('move',pos)}else api('state')},5000);
 render();
 api('state');
