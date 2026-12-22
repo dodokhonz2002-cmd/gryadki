@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Грядки: карта</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px system-ui,sans-serif;background:#1e2b1f;color:#f5f1dc;height:100dvh;display:flex;flex-direction:column}
+header,footer{padding:10px 12px;background:#2c3f2e}
+header{display:flex;justify-content:space-between;font-weight:700}
+#season{text-align:center;font-size:13px;padding:4px;background:#24352a}
+#map{flex:1;min-height:0}
+#msg{min-height:38px;margin-bottom:8px}
+.row{display:flex;gap:8px}
+button{flex:1;padding:12px 6px;border:0;border-radius:10px;background:#f2b632;color:#241a00;font:700 14px system-ui}
+button:disabled{opacity:.35}
+.ico{font-size:24px;line-height:30px;text-align:center;white-space:nowrap;text-shadow:0 1px 3px #000}
+.ico small{display:block;font:700 10px system-ui;color:#fff;background:#000a;border-radius:6px;line-height:13px}
+</style>
+</head>
+<body>
+<header><span id="res"></span><span id="count"></span></header>
+<div id="season"></div>
+<div id="map"></div>
+<footer>
+  <div id="msg">Включи GPS, чтобы появиться на карте.</div>
+  <div class="row">
+    <button id="act">Включить GPS</button>
+    <button id="up" disabled>Выбери растение</button>
+  </div>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+const tg=window.Telegram&&window.Telegram.WebApp;
+if(tg&&tg.initData){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes()}
+const TEST=location.search.includes('test'); // ?test=1: ходить тапами
+
+// Игровое поле: Кремль и Китай-город, 3 x 4 км
+const W=3000,H=4000,LAT0=55.7535,LON0=37.6250,MY=110540;
+const MX0=111320*Math.cos(LAT0*Math.PI/180);
+const SOUTH=LAT0-H/2/MY, WEST=LON0-W/2/MX0;
+const GARDEN=200,ATTACK=500,MAXP=25,GAP=15,PICK=30;
+const mod=(a,n)=>((a%n)+n)%n;
+// реальная точка из любого города -> метры на поле
+function toField(lat,lon){
+  const k=111320*Math.cos(Math.round(lat)*Math.PI/180);
+  return {x:mod(lon*k-WEST*MX0,W),y:mod(lat*MY-SOUTH*MY,H)};
+}
+const ll=p=>[SOUTH+p.y/MY,WEST+p.x/MX0];
+const wrap=(d,n)=>mod(d+n/2,n)-n/2;
+const dist=(a,b)=>Math.hypot(wrap(a.x-b.x,W),wrap(a.y-b.y,H));
+
+// Растения: каждые 10 уровней новое
+const PLANTS=[['🌼','Ромашка'],['🌻','Подсолнух'],['🌹','Роза'],['🌺','Гибискус'],['🪴','Горшечный куст'],['🌴','Пальма'],['🌳','Дуб'],['🌲','Ёлка']];
+const MAXL=79;
+const tier=l=>Math.floor(l/10);
+const rate=l=>Math.round((10+2*(l-1))*(1+.15*tier(l)));          // мёда в час
+const upCost=l=>tier(l+1)>tier(l)?{lotus:tier(l+1)}:{honey:Math.round(30*Math.pow(1.06,l-1))};
+const plantCost=n=>20+10*n;                                        // n = сколько уже посажено
+const cap=l=>rate(l)*8;
+
+// Сезоны по неделе. Зимой мёда 30%, кроме ёлки (70+)
+const WEEK=6048e5;
+const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]];
+const seasonAt=t=>Math.floor(t/WEEK)%4;
+const mult=(l,s)=>s===3&&l>=70?1:SEASONS[s][1];
+function grow(p,now){
+  let t=p.t;
+  while(t<now&&p.store<cap(p.l)){
+    const end=Math.min(now,(Math.floor(t/WEEK)+1)*WEEK);
+    p.store=Math.min(cap(p.l),p.store+rate(p.l)*mult(p.l,seasonAt(t))*(end-t)/36e5);
+    t=end;
+  }
+  p.t=Math.max(p.t,now);
+}
+
+const KEY='gryadki_map1'+(TEST?'_test':'');
+let S={honey:100,lotus:0,garden:null,plants:[],day:'',got:0,flowers:[]};
+try{S={...S,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const say=t=>$('msg').textContent=t;
+let me=null,sel=null,watching=false;
+
+const bounds=[ll({x:0,y:0}),ll({x:W,y:H})];
+const map=L.map('map',{minZoom:13,maxZoom:18,maxBounds:bounds,maxBoundsViscosity:1}).setView([LAT0,LON0],15);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© участники OpenStreetMap'}).addTo(map);
+L.rectangle(bounds,{color:'#f2b632',weight:2,fill:false,interactive:false}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+const icon=(html)=>L.divIcon({html:'<div class="ico">'+html+'</div>',className:'',iconSize:[40,44],iconAnchor:[20,22]});
+// круг у края виден и с другой стороны поля
+function circle(p,r,color){
+  for(const dx of [-W,0,W])for(const dy of [-H,0,H]){
+    const q={x:p.x+dx,y:p.y+dy};
+    if(q.x+r<0||q.x-r>W||q.y+r<0||q.y-r>H)continue;
+    L.circle(ll(q),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(layer);
+  }
+}
+const inGarden=p=>S.garden&&dist(p,S.garden)<=GARDEN;
+
+function flowers(){
+  const day=new Date().toDateString();
+  if(S.day!==day){S.day=day;S.got=0;S.flowers=[]}
+  // до 3 лотосов в день, в радиусе 500 м от игрока
+  while(me&&S.got+S.flowers.length<3){
+    const a=Math.random()*2*Math.PI,d=80+Math.random()*(ATTACK-80);
+    S.flowers.push({x:mod(me.x+Math.cos(a)*d,W),y:mod(me.y+Math.sin(a)*d,H)});
+  }
+  if(!me)return;
+  S.flowers=S.flowers.filter(f=>{
+    if(dist(f,me)>PICK)return true;
+    S.lotus++;S.got++;say('Нашёл особый цветок! +1 🪷');return false;
+  });
+}
+
+function render(){
+  const now=Date.now();S.plants.forEach(p=>grow(p,now));
+  layer.clearLayers();
+  if(S.garden)circle(S.garden,GARDEN,'#3f8a45');
+  S.plants.forEach(p=>{
+    const full=p.store>=cap(p.l);
+    L.marker(ll(p),{icon:icon(PLANTS[tier(p.l)][0]+'<small'+(p===sel?' style="background:#c60"':'')+'>'+p.l+(full?' · полон':'')+'</small>')})
+      .on('click',()=>{sel=p;render()}).addTo(layer);
+  });
+  S.flowers.forEach(f=>L.marker(ll(f),{icon:icon('🪷'),interactive:false}).addTo(layer));
+  if(me){circle(me,ATTACK,'#e0605a');L.marker(ll(me),{icon:icon('🐝'),interactive:false,zIndexOffset:1000}).addTo(layer)}
+  ui();
+}
+function ui(){
+  const ready=Math.floor(S.plants.reduce((a,p)=>a+p.store,0));
+  $('res').textContent='🍯 '+Math.floor(S.honey)+'  🪷 '+S.lotus;
+  $('count').textContent='Грядки: '+S.plants.length+'/'+MAXP;
+  const s=seasonAt(Date.now());
+  $('season').textContent=SEASONS[s][0]+' · мёд x'+SEASONS[s][1];
+  const a=$('act');a.disabled=false;
+  if(!me){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching}
+  else if(!S.garden)a.textContent='Поставить сад здесь';
+  else if(!inGarden(me)){a.textContent='Вернись в сад за мёдом';a.disabled=true}
+  else if(ready>0)a.textContent='Собрать '+ready+' мёда';
+  else if(S.plants.length<MAXP){a.textContent='Посадить ('+plantCost(S.plants.length)+' 🍯)';a.disabled=S.honey<plantCost(S.plants.length)}
+  else{a.textContent='Мёд ещё копится';a.disabled=true}
+  const u=$('up');
+  if(!sel){u.textContent='Выбери растение';u.disabled=true}
+  else if(sel.l>=MAXL){u.textContent='Максимум';u.disabled=true}
+  else{
+    const c=upCost(sel.l),n=PLANTS[tier(sel.l+1)];
+    u.textContent=c.lotus?'В '+n[0]+' '+n[1]+' ('+c.lotus+' 🪷)':'Ур. '+(sel.l+1)+' ('+c.honey+' 🍯)';
+    u.disabled=!inGarden(me||{x:1e9,y:1e9})||(c.lotus?S.lotus<c.lotus:S.honey<c.honey);
+  }
+}
+function plant(at){
+  const price=plantCost(S.plants.length);
+  if(S.plants.length>=MAXP){say('Уже 25 грядок, это максимум.');return}
+  if(!inGarden(at)||!inGarden(me)){say('Сажать можно только в зелёном круге, находясь в нём.');return}
+  if(S.plants.some(p=>dist(p,at)<GAP)){say('Слишком близко к другой грядке. Тапни в другое место.');return}
+  if(S.honey<price){say('Не хватает мёда: нужно '+price+'.');return}
+  S.honey-=price;S.plants.push(sel={x:at.x,y:at.y,l:1,store:0,t:Date.now()});
+  say('Ромашка посажена.');save();render();
+}
+function move(p){
+  const first=!me;me=p;flowers();save();render();
+  if(first){map.setView(ll(me),16);say(S.garden?'Ты на карте.':'Встань там, где будет сад, и нажми кнопку.')}
+}
+function gps(){
+  if(TEST){move(S.garden?{x:S.garden.x,y:S.garden.y}:{x:W/2,y:H/2});say('Тест: тапай по карте, чтобы идти.');return}
+  if(!navigator.geolocation){say('GPS здесь недоступен. Открой ссылку в браузере.');return}
+  watching=true;ui();
+  navigator.geolocation.watchPosition(
+    p=>{if(p.coords.accuracy<=100)move(toField(p.coords.latitude,p.coords.longitude));else say('Слабый GPS-сигнал, выйди на открытое место.')},
+    ()=>{watching=false;say('Нет доступа к геолокации. Разреши его в настройках.');ui()},
+    {enableHighAccuracy:true});
+}
+map.on('click',e=>{
+  const p={x:(e.latlng.lng-WEST)*MX0,y:(e.latlng.lat-SOUTH)*MY};
+  if(p.x<0||p.x>W||p.y<0||p.y>H)return;
+  if(TEST&&me){
+    if(inGarden(p)&&inGarden(me)&&S.plants.length<MAXP)plant(p);else move(p);
+  }else if(me&&S.garden)plant(p);
+});
+$('act').onclick=()=>{
+  if(!me){gps();return}
+  if(!S.garden){S.garden={...me};say('Сад стоит. Тапни внутри зелёного круга, чтобы посадить ромашку.');save();render();return}
+  const ready=Math.floor(S.plants.reduce((a,p)=>a+p.store,0));
+  if(ready>0){S.honey+=ready;S.plants.forEach(p=>p.store=0);say('Собрано '+ready+' мёда.');save();render()}
+  else plant(me);
+};
+$('up').onclick=()=>{
+  if(!sel||sel.l>=MAXL||!inGarden(me))return;
+  const c=upCost(sel.l);
+  if(c.lotus){if(S.lotus<c.lotus)return;S.lotus-=c.lotus}
+  else{if(S.honey<c.honey)return;S.honey-=c.honey}
+  grow(sel,Date.now());sel.l++;
+  say(PLANTS[tier(sel.l)][1]+', уровень '+sel.l+(sel.l===70?'. Теперь зима ей не страшна.':'.'));
+  save();render();
+};
+setInterval(()=>{render();save()},15000);
+render();
+</script>
+</body>
+</html>
