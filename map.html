@@ -14,6 +14,15 @@ header,footer{padding:10px 12px;background:#2c3f2e}
 header{display:flex;justify-content:space-between;font-weight:700}
 #season{text-align:center;font-size:13px;padding:4px;background:#24352a}
 #map{flex:1;min-height:0}
+#map,.leaflet-container{background:#000}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(1.1)} /* чёрная схема */
+#home{position:absolute;right:10px;bottom:30px;z-index:1000;width:52px;height:52px;border-radius:50%;padding:0;font-size:26px;box-shadow:0 2px 8px #0008}
+#hello{position:fixed;inset:0;z-index:2000;background:#1e2b1f;display:none;flex-direction:column;justify-content:center;gap:14px;padding:24px;text-align:center}
+#hello button{flex:none}
+#avas{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#avas button{font-size:28px;background:#2c3f2e}
+#avas button.on{background:#f2b632}
+#nick{padding:12px;border-radius:10px;border:0;font:16px system-ui;text-align:center}
 #msg{min-height:38px;margin-bottom:8px}
 .row{display:flex;gap:8px}
 button{flex:1;padding:12px 6px;border:0;border-radius:10px;background:#f2b632;color:#241a00;font:700 14px system-ui}
@@ -25,7 +34,13 @@ button:disabled{opacity:.35}
 <body>
 <header><span id="res"></span><span id="count"></span></header>
 <div id="season"></div>
-<div id="map"></div>
+<div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column"><div id="map"></div><button id="home" aria-label="К моему аватару">🎯</button></div>
+<div id="hello">
+  <b>Выбери аватарку и никнейм</b>
+  <div id="avas"></div>
+  <input id="nick" maxlength="16" placeholder="Никнейм">
+  <button id="start">Играть</button>
+</div>
 <footer>
   <div id="msg">Включи GPS, чтобы появиться на карте.</div>
   <div class="row">
@@ -43,16 +58,18 @@ const TEST=location.search.includes('test'); // ?test=1: ходить тапам
 const W=3000,H=4000,LAT0=55.7535,LON0=37.6250,MY=110540;
 const MX0=111320*Math.cos(LAT0*Math.PI/180);
 const SOUTH=LAT0-H/2/MY, WEST=LON0-W/2/MX0;
+const INNER_W=W-400,INNER_H=H-400;                  // 400 = два радиуса малого круга
 const GARDEN=200,ATTACK=500,MAXP=25,GAP=15,PICK=30;
 const mod=(a,n)=>((a%n)+n)%n;
 // реальная точка из любого города -> метры на поле
 function toField(lat,lon){
   const k=111320*Math.cos(Math.round(lat)*Math.PI/180);
-  return {x:mod(lon*k-WEST*MX0,W),y:mod(lat*MY-SOUTH*MY,H)};
+  return inside(lon*k-WEST*MX0,lat*MY-SOUTH*MY);
 }
+// малый круг не выходит за границу: вместо этого игрока перекидывает на другой край
+function inside(x,y){return {x:GARDEN+mod(x-GARDEN,INNER_W),y:GARDEN+mod(y-GARDEN,INNER_H)}}
 const ll=p=>[SOUTH+p.y/MY,WEST+p.x/MX0];
-const wrap=(d,n)=>mod(d+n/2,n)-n/2;
-const dist=(a,b)=>Math.hypot(wrap(a.x-b.x,W),wrap(a.y-b.y,H));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
 // Растения: каждые 10 уровней новое
 const PLANTS=[['🌼','Ромашка'],['🌻','Подсолнух'],['🌹','Роза'],['🌺','Гибискус'],['🪴','Горшечный куст'],['🌴','Пальма'],['🌳','Дуб'],['🌲','Ёлка']];
@@ -78,27 +95,26 @@ function grow(p,now){
   p.t=Math.max(p.t,now);
 }
 
-const KEY='gryadki_map1'+(TEST?'_test':'');
-let S={honey:100,lotus:0,garden:null,plants:[],day:'',got:0,flowers:[]};
+const KEY='gryadki_map2'+(TEST?'_test':'');
+let S={honey:100,lotus:0,garden:null,plants:[],day:'',got:0,flowers:[],nick:'',ava:'🐝'};
 try{S={...S,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const say=t=>$('msg').textContent=t;
 let me=null,sel=null,watching=false;
 
 const bounds=[ll({x:0,y:0}),ll({x:W,y:H})];
-const map=L.map('map',{minZoom:13,maxZoom:18,maxBounds:bounds,maxBoundsViscosity:1}).setView([LAT0,LON0],15);
+const M=700; // сколько метров карты видно за границей
+const view=[ll({x:-M,y:-M}),ll({x:W+M,y:H+M})];
+const map=L.map('map',{minZoom:13,maxZoom:18,maxBounds:view,maxBoundsViscosity:1}).setView([LAT0,LON0],15);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© участники OpenStreetMap'}).addTo(map);
-L.rectangle(bounds,{color:'#f2b632',weight:2,fill:false,interactive:false}).addTo(map);
+const corners=(a,b)=>[[a[0],a[1]],[a[0],b[1]],[b[0],b[1]],[b[0],a[1]]];
+// затемнение за границей
+L.polygon([corners(ll({x:-9000,y:-9000}),ll({x:W+9000,y:H+9000})),corners(...bounds)],{stroke:false,fillColor:'#000',fillOpacity:.4,interactive:false}).addTo(map);
+L.rectangle(bounds,{color:'#f2b632',weight:3,fill:false,interactive:false}).addTo(map);
 const layer=L.layerGroup().addTo(map);
 const icon=(html)=>L.divIcon({html:'<div class="ico">'+html+'</div>',className:'',iconSize:[40,44],iconAnchor:[20,22]});
-// круг у края виден и с другой стороны поля
-function circle(p,r,color){
-  for(const dx of [-W,0,W])for(const dy of [-H,0,H]){
-    const q={x:p.x+dx,y:p.y+dy};
-    if(q.x+r<0||q.x-r>W||q.y+r<0||q.y-r>H)continue;
-    L.circle(ll(q),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(layer);
-  }
-}
+function circle(p,r,color){L.circle(ll(p),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(layer)}
+const esc=t=>t.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const inGarden=p=>S.garden&&dist(p,S.garden)<=GARDEN;
 
 function flowers(){
@@ -107,7 +123,9 @@ function flowers(){
   // до 3 лотосов в день, в радиусе 500 м от игрока
   while(me&&S.got+S.flowers.length<3){
     const a=Math.random()*2*Math.PI,d=80+Math.random()*(ATTACK-80);
-    S.flowers.push({x:mod(me.x+Math.cos(a)*d,W),y:mod(me.y+Math.sin(a)*d,H)});
+    const f={x:me.x+Math.cos(a)*d,y:me.y+Math.sin(a)*d};
+    // цветок только там, куда игрок может дойти
+    if(f.x>=GARDEN&&f.x<=W-GARDEN&&f.y>=GARDEN&&f.y<=H-GARDEN)S.flowers.push(f);
   }
   if(!me)return;
   S.flowers=S.flowers.filter(f=>{
@@ -126,7 +144,7 @@ function render(){
       .on('click',()=>{sel=p;render()}).addTo(layer);
   });
   S.flowers.forEach(f=>L.marker(ll(f),{icon:icon('🪷'),interactive:false}).addTo(layer));
-  if(me){circle(me,ATTACK,'#e0605a');L.marker(ll(me),{icon:icon('🐝'),interactive:false,zIndexOffset:1000}).addTo(layer)}
+  if(me){circle(me,ATTACK,'#e0605a');L.marker(ll(me),{icon:icon(S.ava+'<small>'+esc(S.nick)+'</small>'),interactive:false,zIndexOffset:1000}).addTo(layer)}
   ui();
 }
 function ui(){
@@ -175,10 +193,12 @@ function gps(){
 }
 map.on('click',e=>{
   const p={x:(e.latlng.lng-WEST)*MX0,y:(e.latlng.lat-SOUTH)*MY};
-  if(p.x<0||p.x>W||p.y<0||p.y>H)return;
+  const out=p.x<0||p.x>W||p.y<0||p.y>H;
   if(TEST&&me){
-    if(inGarden(p)&&inGarden(me)&&S.plants.length<MAXP)plant(p);else move(p);
-  }else if(me&&S.garden)plant(p);
+    if(!out&&inGarden(p)&&inGarden(me)&&S.plants.length<MAXP)plant(p);else move(inside(p.x,p.y));
+  }else if(me&&S.garden){
+    if(out)say('За границей ставить ничего нельзя.');else plant(p);
+  }
 });
 $('act').onclick=()=>{
   if(!me){gps();return}
@@ -196,6 +216,19 @@ $('up').onclick=()=>{
   say(PLANTS[tier(sel.l)][1]+', уровень '+sel.l+(sel.l===70?'. Теперь зима ей не страшна.':'.'));
   save();render();
 };
+$('home').onclick=()=>{if(me)map.setView(ll(me),16);else say('Сначала включи GPS.')};
+const AVAS=['🐝','🐞','🦋','🐌','🐸','🦊','🐻','🐱'];
+AVAS.forEach(a=>{
+  const b=document.createElement('button');b.textContent=a;b.className=a===S.ava?'on':'';
+  b.onclick=()=>{S.ava=a;[...$('avas').children].forEach(c=>c.className=c===b?'on':'')};
+  $('avas').appendChild(b);
+});
+$('start').onclick=()=>{
+  const n=$('nick').value.trim();
+  if(n.length<2){$('nick').value='';$('nick').placeholder='Минимум 2 символа';return}
+  S.nick=n;$('hello').style.display='none';save();render();
+};
+if(!S.nick){$('hello').style.display='flex';$('nick').value=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.first_name||'').slice(0,16)}
 setInterval(()=>{render();save()},15000);
 render();
 </script>
