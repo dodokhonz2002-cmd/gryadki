@@ -75,6 +75,7 @@ button.gray{background:#5b6b5d;color:#fff}
 .pin small{font:700 11px system-ui;color:#fff;line-height:13px}
 .pin sup{position:absolute;right:-6px;top:18px;font-size:12px}
 .pin.sel{filter:drop-shadow(0 0 8px #f2b632)}
+.hit{width:34px;height:34px;display:grid;place-items:center}
 .mod{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:15px;box-shadow:0 1px 4px #000}
 </style>
 </head>
@@ -168,7 +169,7 @@ const clock=t=>t>3600?Math.ceil(t/3600)+' ч':Math.ceil(t/60)+' мин';
 const TITLES=['Новичок','','','Медонос','','','Пасечник','','','Хранитель роя','','','Мастер мёда','','','Повелитель пчёл','','','','Легенда грядок'];
 const MODS={shield:['🔰','Щит новичка','+200 ХП','#e8f0d0'],regen:['✳️','Живица','+10 ХП в секунду','#2e9e5b'],
   dmg:['㊗️','Жало','+5 урона','#d9483b'],dmg2:['⭕️','Двойное жало','+8 урона','#a8231a'],
-  crit:['⚛️','Искра','крит: +0,2 к множителю','#6a4bc4'],green:['🟢','Росток','+50 ХП','#d5ead0']};
+  crit:['⚛️','Искра','крит: +0,2 к множителю','#6a4bc4'],green:['🟢','Росток','+50 ХП','#d5ead0'],bot:['🤖','Бот-страж','для грядки','#8fb3c9']};
 // [значок, название, сколько ХП, цена]
 const FOOD={apple:['🍎','Яблоко',50,80],pie:['🥧','Медовый пирог',200,250],soup:['🍲','Похлёбка',600,600]};
 const eat=kind=>api('eat',{kind});
@@ -282,12 +283,12 @@ function card(){
     nodes.push(tabs([['in',kind[0]+' '+used+'/'+p.lvl],['bag','🎒 '+(m.drips+m.caps+m.pollens)],['zap','⚡']]));
     if(tab==='in'){
       for(const [k,ico,name,desc,cnt] of KINDS)for(let i=0;i<cnt;i++)
-        nodes.push(row(ico,name,desc,btn('−',()=>{if(k!=='bot'||confirm('Убрать бота? Мёд за него не вернётся.'))api('unmod',{id:p.id,kind:k})},!close,'round')));
+        nodes.push(row(ico,name,desc,btn('−',()=>api('unmod',{id:p.id,kind:k}),!close,'round')));
       if(!used)nodes.push(note('Слоты пустые. Добавь бота или мод на вкладке 🎒.'));
     }else if(tab==='bag'){
       for(const [k,ico,name,desc,,have] of KINDS)
-        nodes.push(row(ico,name,k==='bot'?desc+' · 150 🍯':desc+' · есть '+have,
-          btn('+',()=>k==='bot'?api('bot',{id:p.id}):api('mod',{id:p.id,kind:k}),!close||!free||(k==='bot'?m.honey<150||p.bots>=10:!have),'round add')));
+        nodes.push(row(ico,name,k==='bot'?desc+(m.sbots?' · есть '+m.sbots:' · 150 🍯'):desc+' · есть '+have,
+          btn('+',()=>k==='bot'?api('bot',{id:p.id}):api('mod',{id:p.id,kind:k}),!close||!free||(k==='bot'?(!m.sbots&&m.honey<150)||p.bots>=10:!have),'round add')));
     }else{
       nodes.push(note('Буст ускоряет все твои грядки на час: +4% за каждую грядку с 50 уровня, раз в день.'),
         btn('⚡ Включить буст',()=>api('boost'),!mine().some(x=>x.lvl>=50)||m.boost_used||m.boost_left>0));
@@ -311,13 +312,13 @@ function profile(){
       note('Надето '+worn+' из '+m.level+' · в инвентаре '+mods.length+' из '+m.cap));
     for(const x of mods){const [ico,name,desc]=MODS[x.kind];
       nodes.push(row(ico,name,desc,h('button',{className:'sw'+(x.on?' on':''),ariaLabel:name,disabled:!x.on&&worn>=m.level,onclick:()=>api('equip',{id:x.id})})))}
-    if(!mods.length)nodes.push(note('Пока пусто. Моды лежат на карте: подойди ближе 30 м, и они подберутся.'));
+    if(!mods.length)nodes.push(note('Пока пусто. Моды лежат на карте: тапни по значку внутри зелёного круга.'));
   }else if(tab==='food'){
     for(const [kind,[ico,name,heal]] of Object.entries(FOOD)){const n=m.food[kind]||0;
       nodes.push(row(ico,name,'+'+heal+' ХП · есть '+n,btn('Съесть',()=>eat(kind),!n||m.hp>=m.maxhp||m.dead>0)))}
     nodes.push(note('Есть можно раз в 5 секунд. Еда продаётся в лавке.'));
   }
-  else if(tab==='bots')nodes.push(note('Личных ботов пока нет.\nБотов-стражей на твоих грядках: '+mine().reduce((a,p)=>a+p.bots,0)));
+  else if(tab==='bots')nodes.push(note('🤖 В запасе: '+m.sbots+'\nНа грядках: '+mine().reduce((a,p)=>a+p.bots,0)+'\nБотов подбирают на карте и ставят в карточке грядки.'));
   else nodes.push(row('🐝','Осы '+m.wlvl+' уровня',m.wasps+' шт. · за налёт до '+m.limit),
     m.wlvl<8&&note('До следующего уровня ос: сжечь '+PLANTS[m.wlvl-1][0]+' '+m.wkills+'/9 или одну '+PLANTS[m.wlvl][0]),
     row('🌱','Грядки',String(mine().length)),row('🎒','Для грядок','💧 '+m.drips+'  🏠 '+m.caps+'  ✨ '+m.pollens),
@@ -331,7 +332,8 @@ function render(){
   layer.clearLayers();
   if(!D)return ui();
   D.ground.forEach(f=>{const [ico,,,bg]=MODS[f.kind];
-    L.marker(ll(f),{icon:L.divIcon({html:'<div class="mod" style="background:'+bg+'">'+ico+'</div>',className:'',iconSize:[24,24]}),interactive:false}).addTo(layer)});
+    L.marker(ll(f),{icon:L.divIcon({html:'<div class="hit"><div class="mod" style="background:'+bg+'">'+ico+'</div></div>',className:'',iconSize:[34,34]}),zIndexOffset:200})
+      .on('click',()=>{if(near(f))api('take',{id:f.id});else say('Дотянуться можно только внутри зелёного круга.')}).addTo(layer)});
   D.plants.forEach(p=>{
     const icon=p.wilt!=null?'🥀':PLANTS[tier(p.lvl)][0];
     const top=p.mine&&p.store>=1?'<small>🍯 '+num(p.store)+'</small>':'<small>&nbsp;</small>';
