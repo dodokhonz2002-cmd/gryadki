@@ -12,13 +12,14 @@
 body{font:15px system-ui,sans-serif;background:#1e2b1f;color:#f5f1dc;height:100dvh;overflow:hidden}
 #map{position:fixed;inset:0}
 #map,.leaflet-container{background:#000}
+.leaflet-control-attribution{font-size:9px}
 .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(1.1) saturate(.4)}
 button{border:0;border-radius:14px;background:#f2b632;color:#241a00;font:700 15px system-ui;padding:12px}
 button:disabled{opacity:.4}
 button.red{background:#e0483e;color:#fff}
 button.gray{background:#5b6b5d;color:#fff}
-#top{position:fixed;top:8px;right:8px;z-index:1000;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;max-width:80%;font-weight:700;text-shadow:0 1px 3px #000,0 0 6px #000}
-#season{position:fixed;top:34px;right:8px;z-index:1000;font-size:12px;background:#000a;border-radius:8px;padding:3px 8px}
+#top{position:fixed;top:24px;right:8px;z-index:1000;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;max-width:80%;font-weight:700;text-shadow:0 1px 3px #000,0 0 6px #000}
+#season{position:fixed;top:50px;right:8px;z-index:1000;font-size:12px;background:#000a;border-radius:8px;padding:3px 8px}
 #side{position:fixed;left:8px;top:28%;z-index:1000;display:flex;flex-direction:column;gap:4px;background:#000a;border-radius:28px;padding:5px}
 #side button{width:48px;height:48px;padding:0;border-radius:50%;background:none;font-size:25px;position:relative}
 #side [hidden]{display:none}
@@ -84,6 +85,7 @@ button.gray{background:#5b6b5d;color:#fff}
 <div id="side">
   <button id="shop" aria-label="Лавка">🛒</button>
   <button id="quests" aria-label="Задания">📋<em id="qn" hidden></em></button>
+  <button id="top10" aria-label="Лидеры">🏆</button>
   <button id="eat" aria-label="Съесть" hidden></button>
   <button id="home" aria-label="К моему аватару">🎯</button>
 </div>
@@ -109,7 +111,7 @@ const KEY_='sb_publishable_2cdQxCBSXn8a_gojSyb1QA_-g0v11wL'; // публичны
 const $=id=>document.getElementById(id);
 const tg=window.Telegram&&window.Telegram.WebApp;
 if(tg&&tg.initData){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes()}
-const TEST=location.search.includes('test');
+let TEST=false,TOP=null;
 
 const W=6000,H=8000,LAT0=55.7535,LON0=37.6250,MY=110540;
 const MX0=111320*Math.cos(LAT0*Math.PI/180);
@@ -138,7 +140,7 @@ function api(action,args={}){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    D=j;got=Date.now();$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();
+    D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();
   };
   busy=busy.then(run).catch(e=>{if(action==='shoot')stopFire();say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message)});
   return busy;
@@ -189,7 +191,7 @@ function open_(kind,ico,title,lvl,sub,nodes){
 function redraw(){
   // не перерисовываем, пока человек вводит число
   if(document.activeElement&&document.activeElement.id==='cnt')return;
-  ({card,profile,quests,shop,player})[sheet]?.();
+  ({card,profile,quests,shop,player,leaders})[sheet]?.();
 }
 function show(kind,fn){aim=null;sel=null;ghost=null;tab=null;sheet=null;fn();render()}
 function close_(){aim=null;sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
@@ -233,6 +235,14 @@ function shop(){
     once('🛢️','Дубовая бочка','мёда +20%','barrel',15,4),
     once('🌞','Солнечный амулет','мёда +30%','sun',30,7),
     once('👑','Золотая корона','мёда +25%','crown',40,10)]);
+}
+function leaders(){
+  if(!['xp','plants'].includes(tab))tab='xp';
+  const list=TOP?TOP[tab]:[];
+  open_('leaders','🏆','Лидеры','',tab==='xp'?'По всему набранному опыту':'По числу живых грядок',[
+    tabs([['xp','Опыт'],['plants','Постройки']]),
+    ...list.map((r,i)=>row(['🥇','🥈','🥉'][i]||String(i+1),r.ava+' '+r.nick+(r.me?' (ты)':''),num(r.v)+(tab==='xp'?' опыта':' грядок'))),
+    !list.length&&note(TOP?'Пока пусто.':'Загружаю…')]);
 }
 // подтверждение посадки, чтобы случайный тап не тратил мёд
 const inCircle=()=>mine().filter(p=>near(p)).length;
@@ -362,7 +372,7 @@ function ui(){
   const bar=$('me');bar.disabled=!m;
   bar.replaceChildren();
   if(m)bar.append(h('i',{textContent:m.ava}),h('div',{},h('b',{textContent:m.nick+' '}),h('span',{className:'badge',textContent:m.level}),h('small',{textContent:'🎖 '+xpLeft(m)})));
-  $('shop').disabled=!m;$('quests').disabled=!m;
+  $('shop').disabled=!m;$('top10').disabled=!m;$('quests').disabled=!m;
   const q=m?m.quests.filter(q=>!q.done&&q.n>=q.need).length:0;
   $('qn').hidden=!q;$('qn').textContent=q;
   const bb=$('boost'),pct=4*mine().filter(p=>p.lvl>=50).length;
@@ -379,7 +389,10 @@ function gps(){
   if(!navigator.geolocation){say('GPS здесь недоступен.');return}
   watching=true;ui();
   navigator.geolocation.watchPosition(
-    p=>{if(p.coords.accuracy<=100)move(toField(p.coords.latitude,p.coords.longitude));else say('Слабый GPS-сигнал.')},
+    p=>{if(TEST)return;
+      if(p.coords.accuracy>100){say('Слабый GPS-сигнал.');return}
+      if(!pos)say('GPS работает. Смотри по сторонам, когда идёшь.');
+      move(toField(p.coords.latitude,p.coords.longitude))},
     ()=>{watching=false;say('Нет доступа к геолокации. Разреши его в настройках.');ui()},
     {enableHighAccuracy:true});
 }
@@ -398,6 +411,7 @@ $('act').onclick=()=>{
 };
 $('me').onclick=()=>show('profile',profile);
 $('sx').onclick=close_;
+$('top10').onclick=()=>{show('leaders',leaders);api('top')};
 $('eat').onclick=()=>{const f=bestFood();if(f)eat(f)};
 $('quests').onclick=()=>show('quests',quests);
 $('shop').onclick=()=>show('shop',shop);
