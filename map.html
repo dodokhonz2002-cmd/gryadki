@@ -284,7 +284,7 @@ function quests(){
   const list=m.quests.map(q=>row(q.week?'📅':'☀️',q.text,q.n+'/'+q.need+' · '+q.honey+' 🍯 '+q.xp+' опыта'+(q.gems?' · '+q.gems+' 💎 '+q.lotus+' 🪷':''),
     q.done?h('span',{textContent:'✅'}):btn('Забрать',()=>api('claim',{key:q.key}),q.n<q.need)));
   let text='Награды за уровни (у тебя '+m.level+'):';
-  for(let l=2;l<=30;l++)text+='\n'+(l<=m.level?'✅':'🔒')+' Ур. '+l+': '+(l%5?5:10)+' 💎, '+25*l+' 🍯'+(l%5===0?', 3 🪷':l%3===0?', 1 🪷':'')+(TITLES[l-1]?', «'+TITLES[l-1]+'»':'');
+  for(let l=2;l<=100;l++)text+='\n'+(l<=m.level?'✅':'🔒')+' Ур. '+l+': '+(l===100?100:l%5?5:10)+' 💎, '+25*l+' 🍯'+(l===100?', 100 🪷':l===50?', 50 🪷':l>30?', 15 🪷':l>15?', 10 🪷':l%5===0?', 3 🪷':l%3===0?', 1 🪷':'')+(TITLES[l-1]?', «'+TITLES[l-1]+'»':'');
   open_('quests','📋','Задания и награды','','',[...list,note(text)]);
 }
 async function buyStars(pack){
@@ -409,7 +409,7 @@ function card(){
   nodes.push(btn('Удалить грядку',()=>{if(confirm('Точно удалить эту грядку?')){close_();api('delete',{id:p.id})}},false,'red'));
   open_('card',kind[0],kind[1],p.lvl,sub,nodes);
 }
-const xpLeft=m=>m.level>=30?'максимальный уровень':(50*m.level*m.level-m.xp)+' опыта до уровня';
+const xpLeft=m=>m.level>=100?'максимальный уровень':(50*m.level*m.level-m.xp)+' опыта до уровня';
 function profile(){
   const m=D.me,mods=m.mods,worn=mods.filter(x=>x.on).length;
   if(!['food','mods','bots','more'].includes(tab))tab='mods';
