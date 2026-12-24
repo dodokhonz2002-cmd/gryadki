@@ -13,7 +13,7 @@ body{font:15px system-ui,sans-serif;background:#1e2b1f;color:#f5f1dc;height:100d
 #map{position:fixed;inset:0}
 #map,.leaflet-container{background:#000}
 .leaflet-control-attribution{font-size:9px}
-.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(1.1) saturate(.4)}
+.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(1.1) saturate(.4)}
 button{border:0;border-radius:14px;background:#f2b632;color:#241a00;font:700 15px system-ui;padding:12px}
 button:disabled{opacity:.4}
 button.red{background:#e0483e;color:#fff}
@@ -97,6 +97,13 @@ button.gray{background:#5b6b5d;color:#fff}
 .lvlup i{position:absolute;left:50%;top:50%;font-style:normal;font-size:28px;animation:spark 1.6s ease-out both}
 @keyframes lvl{0%{transform:scale(.2);opacity:0}20%{transform:scale(1.25);opacity:1}30%,80%{transform:scale(1);opacity:1}100%{transform:translateY(-40px);opacity:0}}
 @keyframes spark{from{transform:translate(-50%,-50%) scale(.3);opacity:1}to{transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y))) scale(1.2);opacity:0}}
+.glide{transition:transform 4.6s linear}
+.glide.fast{transition-duration:1s}
+.zooming .glide{transition:none}
+button:active:not(:disabled){transform:scale(.94)}
+button{transition:transform .08s,opacity .2s}
+#sheet{animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.3}}
 </style>
 </head>
 <body>
@@ -180,14 +187,15 @@ const bounds=[ll({x:0,y:0}),ll({x:W,y:H})];
 const M=700, view=[ll({x:-M,y:-M}),ll({x:W+M,y:H+M})];
 const map=L.map('map',{zoomControl:false,minZoom:13,maxZoom:18,maxBounds:view,maxBoundsViscosity:1}).setView([LAT0,LON0],15);
 map.attributionControl.setPosition('topleft');
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© участники OpenStreetMap'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,keepBuffer:5,updateWhenIdle:false,attribution:'© участники OpenStreetMap'}).addTo(map);
 const corners=(a,b)=>[[a[0],a[1]],[a[0],b[1]],[b[0],b[1]],[b[0],a[1]]];
 L.polygon([corners(ll({x:-9000,y:-9000}),ll({x:W+9000,y:H+9000})),corners(...bounds)],{stroke:false,fillColor:'#000',fillOpacity:.4,interactive:false}).addTo(map);
 L.rectangle(bounds,{color:'#f2b632',weight:3,fill:false,interactive:false}).addTo(map);
 const layer=L.layerGroup().addTo(map);
+map.on('zoomstart',()=>map.getContainer().classList.add('zooming'));
+map.on('zoomend',()=>setTimeout(()=>map.getContainer().classList.remove('zooming'),60));
 const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const icon=html=>L.divIcon({html:'<div class="ico">'+html+'</div>',className:'',iconSize:[40,44],iconAnchor:[20,22]});
-const circle=(p,r,color)=>L.circle(ll(p),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(layer);
 const near=p=>pos&&dist(p,pos)<=GARDEN;
 const mine=()=>D?D.plants.filter(p=>p.mine):[];
 const readyNear=()=>mine().filter(p=>near(p)&&p.wilt==null).reduce((a,p)=>a+p.store,0);
@@ -220,7 +228,10 @@ const tabs=list=>h('div',{className:'tabs'},...list.map(([id,text])=>btn(text,()
 function open_(kind,ico,title,lvl,sub,nodes){
   const box=$('sbody'),top=sheet===kind?box.scrollTop:0;
   sheet=kind;$('sico').textContent=ico;$('stitle').textContent=title;$('slvl').textContent=lvl||'';$('slvl').hidden=!lvl;$('ssub').textContent=sub||'';
-  box.replaceChildren(...nodes.filter(Boolean));$('sheet').style.display='flex';box.scrollTop=top;
+  const next=nodes.filter(Boolean),// номера вещей тоже сравниваем, чтобы кнопки не остались от старых
+    html=next.map(n=>n.outerHTML).join('')+((D&&D.me.mods)||[]).map(x=>x.id)+'|'+((D&&D.plants.find(p=>p.id===sel)||{}).stored||[]).map(x=>x.id);
+  if(box.dataset.kind!==kind+sel+who||box.dataset.html!==html){box.replaceChildren(...next);box.dataset.kind=kind+sel+who;box.dataset.html=html;box.scrollTop=top}
+  $('sheet').style.display='flex';
 }
 function redraw(){
   // не перерисовываем, пока человек вводит число
@@ -518,38 +529,77 @@ function guards(p){
     return '<span class="guard" style="--x:'+Math.round(30*Math.cos(a))+'px;--y:'+Math.round(30*Math.sin(a))+'px;animation-delay:-'+ago+'ms">🤖</span>';
   }).join('');
 }
+const marks=new Map();let seen=new Set();
+function mark(key,p,icon,opts,click){
+  // задержка анимации стражи меняется каждый раз, в сравнении её не учитываем
+  const sig=(icon.options.className||'')+icon.options.html.replace(/animation-delay:-\d+ms/g,'');
+  let m=marks.get(key);seen.add(key);
+  if(!m){
+    m={k:L.marker(ll(p),{icon,interactive:!!click,...opts}).addTo(layer),sig,x:p.x,y:p.y};
+    if(click)m.k.on('click',()=>m.click());
+    marks.set(key,m);
+  }else{
+    if(m.sig!==sig){m.k.setIcon(icon);m.sig=sig}
+    if(m.x!==p.x||m.y!==p.y){m.k.setLatLng(ll(p));m.x=p.x;m.y=p.y}
+  }
+  m.click=click;
+}
+const glide=(icon,fast)=>{icon.options.className='glide'+(fast?' fast':'');return icon};
+// мой аватар и круги плавно переезжают на новую точку
+let self=null,shown=null,anim=0;
+function place(p){const at=ll(p);self.me.setLatLng(at);self.big.setLatLng(at);self.small.setLatLng(at)}
+function drawSelf(){
+  const icon=pin((D.me.dead>0?'💀':esc(D.me.ava))+'<small>'+esc(D.me.nick)+'</small>');
+  if(!self){
+    const ring=(r,color)=>L.circle(ll(pos),{radius:r,color,weight:2,fillOpacity:.08,interactive:false}).addTo(map);
+    self={big:ring(ATTACK,'#ddd'),small:ring(GARDEN,'#5fbf5f'),me:L.marker(ll(pos),{icon,interactive:false,zIndexOffset:1000}).addTo(map),sig:icon.options.html,to:pos};
+    shown={...pos};return;
+  }
+  if(self.sig!==icon.options.html){self.me.setIcon(icon);self.sig=icon.options.html}
+  if(self.to.x===pos.x&&self.to.y===pos.y)return;
+  self.to={...pos};
+  const from={...shown},to={...pos},start=performance.now(),ms=dist(from,to)>150?0:900;
+  cancelAnimationFrame(anim);
+  const step=now=>{
+    const k=ms?Math.min(1,(now-start)/ms):1;
+    shown={x:from.x+(to.x-from.x)*k,y:from.y+(to.y-from.y)*k};place(shown);
+    if(k<1)anim=requestAnimationFrame(step);
+  };
+  step(start);
+}
 function render(){
-  layer.clearLayers();
   const detail=map.getZoom()>=DETAIL_ZOOM;
   if(!D)return ui();
+  seen=new Set();
   if(detail)D.ground.forEach(f=>{const [ico,,,bg]=MODS[f.kind]||['❔','','','#ccc'];
-    L.marker(ll(f),{icon:L.divIcon({html:'<div class="hit"><div class="mod" style="background:'+bg+'">'+ico+'</div></div>',className:'',iconSize:[34,34]}),zIndexOffset:200})
-      .on('click',()=>{if(near(f))api('take',{id:f.id});else say('Дотянуться можно только внутри зелёного круга.')}).addTo(layer)});
+    mark('g'+f.id,f,L.divIcon({html:'<div class="hit"><div class="mod" style="background:'+bg+'">'+ico+'</div></div>',className:'',iconSize:[34,34]}),{zIndexOffset:200},
+      ()=>{if(near(f))api('take',{id:f.id});else say('Дотянуться можно только внутри зелёного круга.')})});
   D.plants.forEach(p=>{
     const icon=p.wilt!=null?'🥀':PLANTS[tier(p.lvl)][0];
     const top=detail&&p.mine&&p.store>=1?'<small>🍯 '+num(p.store)+'</small>':'<small>&nbsp;</small>';
     // чужие — внутри большого круга, свои — только когда повреждены
     const bar=detail&&p.hpp!=null&&(p.mine?p.hpp<1:pos&&dist(p,pos)<=ATTACK)?hpBar(p.hpp):'';
-    L.marker(ll(p),{icon:pin(top+icon+(detail?'<sup>'+esc(p.ava)+'</sup>':'')+bar+guards(p),sel===p.id?'sel':'')})
-      .on('click',()=>{if(aim&&aim.id!==p.id)aim=null;sel=p.id;ghost=null;tab=null;sheet=null;card();render()}).addTo(layer);
+    mark('p'+p.id,p,pin(top+icon+(detail?'<sup>'+esc(p.ava)+'</sup>':'')+bar+guards(p),sel===p.id?'sel':''),{},
+      ()=>{if(aim&&aim.id!==p.id)aim=null;sel=p.id;ghost=null;tab=null;sheet=null;card();render()});
   });
-  D.lotuses.forEach(f=>L.marker(ll(f),{icon:pin('🪷'),interactive:false}).addTo(layer));
-  D.drops.forEach(f=>L.marker(ll(f),{icon:pin('🍯<small>'+num(f.honey)+'</small>'),interactive:false}).addTo(layer));
-  D.players.forEach(o=>L.marker(ll(o),{icon:pin(esc(o.ava)+'<small>'+esc(o.nick)+' · ❤️'+o.hp+(o.safe?' ✨':'')+'</small>'),zIndexOffset:500})
-    .on('click',()=>{if(aim&&aim.pid!==o.pid)aim=null;sel=null;ghost=null;who=o.pid;sheet=null;player()}).addTo(layer));
+  D.lotuses.forEach(f=>mark('l'+f.x+','+f.y,f,pin('🪷'),{}));
+  D.drops.forEach(f=>mark('d'+f.x+','+f.y,f,pin('🍯<small>'+num(f.honey)+'</small>'),{}));
+  D.players.forEach(o=>mark('u'+o.pid,o,glide(pin(esc(o.ava)+'<small>'+esc(o.nick)+' · ❤️'+o.hp+(o.safe?' ✨':'')+'</small>')),{zIndexOffset:500},
+    ()=>{if(aim&&aim.pid!==o.pid)aim=null;sel=null;ghost=null;who=o.pid;sheet=null;player()}));
   drawWasps();
-  (D.npcs||[]).forEach(n=>L.marker(ll(n),{icon:pin(NPC(n)[0]+(detail?hpBar(n.hp/n.maxhp):'')),zIndexOffset:400})
-    .on('click',()=>{aim=null;sel=null;ghost=null;who=n.id;sheet=null;npc();render()}).addTo(layer));
-  if(ghost)L.marker(ll(ghost),{icon:pin('📍'),interactive:false}).addTo(layer);
-  if(pos){circle(pos,ATTACK,'#ddd');circle(pos,GARDEN,'#5fbf5f');
-    L.marker(ll(pos),{icon:pin((D.me.dead>0?'💀':esc(D.me.ava))+'<small>'+esc(D.me.nick)+'</small>'),interactive:false,zIndexOffset:1000}).addTo(layer)}
+  (D.npcs||[]).forEach(n=>mark('n'+n.id,n,glide(pin(NPC(n)[0]+(detail?hpBar(n.hp/n.maxhp):''))),{zIndexOffset:400},
+    ()=>{aim=null;sel=null;ghost=null;who=n.id;sheet=null;npc();render()}));
+  if(ghost)mark('ghost',ghost,pin('📍'),{});
+  for(const [key,m] of marks)if(!seen.has(key)){layer.removeLayer(m.k);marks.delete(key)}
+  if(pos)drawSelf();
   ui();
 }
 function drawWasps(){
   const passed=(Date.now()-got)/1000;
   (D.attacks||[]).forEach(a=>{
     const k=Math.min(1,(a.age+passed)/Math.max(1,a.dur));
-    L.marker(ll({x:a.x0+(a.x1-a.x0)*k,y:a.y0+(a.y1-a.y0)*k}),{icon:pin('🐝💢<small style="background:'+(a.atme?'#a02020':'#000a')+'">×'+a.n+'</small>'),interactive:false}).addTo(layer);
+    mark('w'+[a.x0,a.y0,a.x1,a.y1,a.n],{x:a.x0+(a.x1-a.x0)*k,y:a.y0+(a.y1-a.y0)*k},
+      glide(pin('🐝💢<small style="background:'+(a.atme?'#a02020':'#000a')+'">×'+a.n+'</small>'),true),{});
   });
 }
 function ui(){
