@@ -39,7 +39,7 @@ button.gray{background:#5b6b5d;color:#fff}
 #me small{display:block;font-weight:400;opacity:.8;margin-top:3px}
 .badge{display:inline-block;background:#2f7fe0;color:#fff;border-radius:10px;padding:0 8px;font:700 13px system-ui;line-height:20px;vertical-align:2px}
 #hello{position:fixed;inset:0;z-index:2000;background:#1e2b1f;display:none;flex-direction:column;justify-content:center;gap:14px;padding:24px;text-align:center}
-#avas{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#avas{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}#avas button{padding:8px 0}
 #avas button{font-size:28px;background:#2c3f2e}
 #avas button.on{background:#f2b632}
 #nick{padding:12px;border-radius:10px;border:0;font:16px system-ui;text-align:center}
@@ -288,7 +288,7 @@ function open_(kind,ico,title,lvl,sub,nodes){
 function redraw(){
   // не перерисовываем, пока человек вводит число
   if(document.activeElement&&document.activeElement.id==='cnt')return;
-  ({card,profile,quests,shop,player,leaders,npc})[sheet]?.();
+  ({card,profile,quests,shop,player,leaders,npc,wasp})[sheet]?.();
 }
 function show(kind,fn){stopFire();sel=null;ghost=null;tab=null;sheet=null;fn();render()}
 function close_(){stopFire();last=null;sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
@@ -315,8 +315,15 @@ function levelUp(l){
   document.body.append(box);setTimeout(()=>box.remove(),2700);
   if(tg&&tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');
 }
-const NPC=n=>n.patrol?['👮','Патруль '+n.power+' ур.']:['🥷','Бродяга'];
-const targetOf=t=>t&&D&&(t.guard?D.plants.find(p=>p.id===t.id):t.npc?(D.npcs||[]).find(n=>n.id===t.npc):t.pid?D.players.find(o=>o.pid===t.pid):D.plants.find(p=>p.id===t.id));
+const BEASTS=[['🐗','Кабан'],['🦊','Лиса'],['🐺','Волк'],['🐻','Медведь'],['🦌','Олень']];
+const NPC=n=>n.car?['🚓','Полицейская машина '+n.power+' ур.']:n.patrol?['👮','Патруль '+n.power+' ур.']:BEASTS[n.id%BEASTS.length];
+// где сейчас летят осы
+function waspAt(a){
+  const k=Math.min(1,(a.age+(Date.now()-got)/1000)/Math.max(1,a.dur));
+  return {x:a.x0+(a.x1-a.x0)*k,y:a.y0+(a.y1-a.y0)*k,id:a.id,n:a.n,mine:a.mine,atme:a.atme};
+}
+const findWasp=id=>{const a=(D.attacks||[]).find(a=>a.id===id);return a&&waspAt(a)};
+const targetOf=t=>t&&D&&(t.wasp?findWasp(t.wasp):t.guard?D.plants.find(p=>p.id===t.id):t.npc?(D.npcs||[]).find(n=>n.id===t.npc):t.pid?D.players.find(o=>o.pid===t.pid):D.plants.find(p=>p.id===t.id));
 function shotFx(to,msg){
   if(!to||!pos||!msg)return;
   const hit=msg.match(/Урон (\d+)/),kill=/Ты убил|уничтожена/.test(msg);
@@ -380,6 +387,7 @@ function retarget(){
   const t=last;
   if(!t||!pos||Date.now()-lastAt>4000||t.pid)return;
   const cur=targetOf(t);
+  if(t.wasp){if(!cur){last=null;stopFire()}return}
   let next=null;
   if(t.guard){
     if(cur&&cur.wilt==null&&cur.guards)return;
@@ -412,8 +420,14 @@ function npc(){
   const n=(D.npcs||[]).find(x=>x.id===who);if(!n)return close_();
   const far=!pos||dist(n,pos)>ATTACK,[ico,name]=NPC(n);
   open_('npc',ico,name,'','❤️ '+n.hp+' / '+Math.round(n.maxhp),
-    [far&&note('Бот вне твоего большого круга.'),note('Убьёшь — придёт патруль. С 5% шансом выпадает мод.')]);
+    [far&&note('Бот вне твоего большого круга.'),note(n.car?(n.crew?'Внутри копов: '+n.crew+'. Сломаешь сейчас — выйдут с половиной здоровья.':'Копы уже вышли.')+' С машины всегда падает мод.':n.patrol?'Убьёшь копа — придут ещё. С 5 уровня приезжают на машине.':'Убьёшь — придёт патруль. С 5% шансом выпадает мод.')]);
   setFire({npc:n.id,patrol:n.patrol},far||D.me.dead>0);
+}
+function wasp(){
+  const a=findWasp(who);if(!a)return close_();
+  const far=!pos||dist(a,pos)>ATTACK;
+  open_('wasp','🐝','Чужие осы','','Летит: '+a.n+(a.atme?'\nЛетят на твою грядку!':''),[far&&note('Осы вне твоего большого круга.'),note('За каждую сбитую осу 2 опыта.')]);
+  setFire({wasp:a.id},far||D.me.dead>0);
 }
 function quests(){
   const m=D.me;
@@ -729,6 +743,13 @@ async function takeSkull(f,around){
   catch(e){say(e.message)}
   finally{taking=false}
 }
+async function takeBag(f){
+  if(!pos||dist(f,pos)>ATTACK){say('Мешок вне большого круга.');return}
+  if(taking)return;taking=true;
+  try{const n=await rpc('bag_take',{drop_id:f.id});popup(f,'+'+num(n)+' 🍯','crit');await api('state')}
+  catch(e){say(e.message)}
+  finally{taking=false}
+}
 function render(){
   const detail=map.getZoom()>=DETAIL_ZOOM;
   if(!D)return ui();
@@ -747,7 +768,7 @@ function render(){
   });
   if(detail)(D.skulls||[]).forEach(f=>mark('s'+f.id,f,pin('💀'),{zIndexOffset:600},()=>takeSkull(f,false),()=>takeSkull(f,true)));
   D.lotuses.forEach(f=>mark('l'+f.x+','+f.y,f,pin('🪷'),{}));
-  D.drops.forEach(f=>mark('d'+f.x+','+f.y,f,pin('🍯<small>'+num(f.honey)+'</small>'),{}));
+  D.drops.forEach(f=>mark('d'+(f.id??f.x+','+f.y),f,pin('💰<small>'+num(f.honey)+'</small>'),{zIndexOffset:600},()=>takeBag(f)));
   D.players.forEach(o=>mark('u'+o.pid,o,glide(pin(esc(o.ava)+'<small>'+esc(o.nick)+' · ❤️'+o.hp+(o.safe?' ✨':'')+'</small>')),{zIndexOffset:500},
     ()=>{if(aim&&aim.pid!==o.pid)stopFire();sel=null;ghost=null;who=o.pid;sheet=null;player()}));
   drawWasps();
@@ -759,11 +780,11 @@ function render(){
   ui();
 }
 function drawWasps(){
-  const passed=(Date.now()-got)/1000;
   (D.attacks||[]).forEach(a=>{
-    const k=Math.min(1,(a.age+passed)/Math.max(1,a.dur));
-    mark('w'+[a.x0,a.y0,a.x1,a.y1,a.n],{x:a.x0+(a.x1-a.x0)*k,y:a.y0+(a.y1-a.y0)*k},
-      glide(pin('🐝💢<small style="background:'+(a.atme?'#a02020':'#000a')+'">×'+a.n+'</small>'),true),{});
+    const w=waspAt(a);
+    mark('w'+(a.id??[a.x0,a.y0,a.x1,a.y1].join()),w,
+      glide(pin('🐝💢<small style="background:'+(a.atme?'#a02020':'#000a')+'">×'+a.n+'</small>'),true),{zIndexOffset:600},
+      a.id&&!a.mine?()=>{stopFire();sel=null;ghost=null;who=a.id;sheet=null;wasp();render()}:null);
   });
 }
 function ui(){
@@ -831,7 +852,7 @@ $('boost').onclick=()=>api('boost');
 $('fill').onclick=askFill;
 $('upall').onclick=askUpAll;
 $('home').onclick=()=>{if(pos)map.setView(ll(pos),16);else say('Сначала включи GPS.')};
-['🐝','🐞','🦋','🐌','🐸','🦊','🐻','🐱'].forEach(a=>{
+['🐝','🐞','🦋','🐌','🐸','🦊','🐻','🐱','🐶','🐼','🐨','🐯','🦁','🐮','🐷','🐵','🐰','🐺','🦄','🐲','🐙','🦉','🐧','🦅'].forEach(a=>{
   const b=document.createElement('button');b.textContent=a;b.className=a===ava?'on':'';
   b.onclick=()=>{ava=a;[...$('avas').children].forEach(c=>c.className=c===b?'on':'')};
   $('avas').appendChild(b);
