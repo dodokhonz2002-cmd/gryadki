@@ -108,6 +108,23 @@ button{transition:transform .08s,opacity .2s}
 #firebar[hidden],#firebar button[hidden]{display:none}
 #firebar button{flex:1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #firebar button.on{filter:brightness(1.35);transform:scale(.96)}
+/* оформление */
+#side{left:auto;right:8px;top:30%;background:#000b}
+#msg{position:fixed;top:78px;left:8px;right:8px;z-index:1600;display:flex;align-items:center;max-width:none;max-height:none;background:#f2f4f7;color:#111;border-radius:22px;padding:12px 18px;font:700 14px system-ui;box-shadow:0 4px 16px #000a;animation:drop .25s ease-out;pointer-events:none}
+#msg:empty{display:none}
+@keyframes drop{from{transform:translateY(-30px);opacity:0}}
+#me{background:#fff;color:#111;border-radius:28px 28px 0 0}
+#chats{position:fixed;left:8px;right:8px;top:138px;z-index:1550;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#chats div{background:#20262ee8;color:#fff;border-radius:18px;padding:8px 14px;font-size:14px;animation:drop .25s ease-out;overflow-wrap:anywhere}
+#chats b{display:block;font-size:12px;opacity:.7}
+#wheel{position:fixed;left:8px;right:8px;bottom:96px;z-index:1400;display:flex;flex-direction:column;gap:10px;align-items:center}
+#wheel[hidden]{display:none}
+#emos{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:340px}
+#emos button{width:50px;height:50px;padding:0;border-radius:50%;background:#0a84ff;font-size:26px}
+#say{display:flex;gap:8px;width:100%}
+#say input{flex:1;min-width:0;border:0;border-radius:22px;padding:12px 16px;font:16px system-ui}
+#say button{background:#0a84ff;color:#fff;border-radius:22px}
+.ico-hold,.round,.leaflet-marker-icon{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 </style>
 </head>
 <body>
@@ -120,6 +137,7 @@ button{transition:transform .08s,opacity .2s}
   <button id="top10" aria-label="Лидеры">🏆</button>
   <button id="eat" aria-label="Съесть" hidden></button>
   <button id="home" aria-label="К моему аватару">🎯</button>
+  <button id="talk" aria-label="Чат и эмоции">💬</button>
 </div>
 <div id="bottom">
   <div id="msg">Включи GPS, чтобы появиться на карте.</div>
@@ -128,6 +146,8 @@ button{transition:transform .08s,opacity .2s}
   <button id="boost" style="display:none"></button>
   <button id="me"></button>
 </div>
+<div id="chats"></div>
+<div id="wheel" hidden><div id="emos"></div><div id="say"><input id="text" maxlength="120" placeholder="Сообщение игрокам"><button id="send">➤</button></div></div>
 <div id="hello">
   <b>Выбери аватарку и никнейм</b>
   <div id="avas"></div>
@@ -169,7 +189,11 @@ const upCost=l=>tier(l+1)>tier(l)?{lotus:tier(l+1)}:{honey:Math.round(30*Math.po
 const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]];
 
 let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0,got=0,sheet=null,ghost=null,aim=null,who=null,tab=null;
-const say=t=>$('msg').textContent=t;
+let sayTimer=0;
+function say(t){
+  if(/^Урон /.test(t))return;
+  const m=$('msg');m.textContent=t;clearTimeout(sayTimer);sayTimer=setTimeout(()=>m.textContent='',4000);
+}
 // запросы идут по одному, чтобы ответы не перепутались
 function api(action,args={}){
   const run=async()=>{
@@ -295,15 +319,7 @@ function otherShots(list){
     if(!document.hidden)volley({x:h.x1,y:h.y1},{x:h.x0,y:h.y0});
   }
 }
-// сдвигаем карту, чтобы бой не прятался под карточкой
-function showFight(to){
-  if(!to||!pos)return;
-  const a=point(pos),b=point(to),box=map.getSize();
-  panUntil=Date.now()+300;
-  map.panBy([(a.x+b.x)/2-box.x/2,(a.y+b.y)/2-box.y*.28]);
-}
-let panUntil=0;
-const aimPan=()=>Math.max(0,panUntil-Date.now());
+const aimPan=()=>0;
 // стрельба: пока палец на кнопке, летят пульки; урон сервер считает раз в секунду
 let last=null,lastAt=0,pending=false;
 function shoot(){
@@ -321,7 +337,7 @@ for(const id of ['fire','fire2']){
   b.addEventListener('pointerdown',e=>{
     if(b.disabled||!b.target)return;
     e.preventDefault();b.setPointerCapture(e.pointerId);
-    stopFire();b.classList.add('on');aim={...b.target};showFight(targetOf(aim));shoot();
+    stopFire();b.classList.add('on');aim={...b.target};shoot();
   });
   for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,stopFire);
   b.addEventListener('contextmenu',e=>e.preventDefault());
@@ -361,7 +377,7 @@ function retarget(){
   if(!next){stopFire();return}
   if(next.npc){if(sheet==='npc')who=next.npc}
   else if(sheet==='card')sel=next.id;
-  if(holding){stopFire();aim=next;$('fire').classList.add('on');last={...next};showFight(targetOf(next))}
+  if(holding){stopFire();aim=next;$('fire').classList.add('on');last={...next}}
 }
 function player(){
   const o=D.players.find(x=>x.pid===who);if(!o)return close_();
@@ -480,6 +496,22 @@ function askUpAll(){
   }
   confirmMass('⬆️','Улучшить на 1 уровень?','Грядок: '+n+'\nЦена: '+num(h_)+' 🍯'+(l_?' и '+l_+' 🪷':''),'upall',!n);
 }
+let moving=false;
+async function moveAll(step){
+  if(moving)return;moving=true;
+  for(let i=0;i<200;i++){
+    const call=step();if(!call)break;
+    const before=got;await api(...call);
+    if(got===before)break; // сервер отказал
+    await new Promise(r=>setTimeout(r,30));
+  }
+  moving=false;
+}
+function holdBtn(text,once,step,off,cls){
+  const b=btn(text,()=>{if(b.held){b.held=false;return}once()},off,cls);
+  if(!off)onHold(b,()=>moveAll(step));
+  return b;
+}
 function card(){
   const p=D.plants.find(x=>x.id===sel);if(!p)return close_();
   const m=D.me,wilted=p.wilt!=null,close=near(p),kind=PLANTS[tier(p.lvl)];
@@ -510,11 +542,16 @@ function card(){
     nodes.push(note(KINDS.filter(k=>k[4]).map(k=>k[1]+'×'+k[4]).join('  ')));
     if(!['in','bag','zap'].includes(tab))tab='in';
     nodes.push(tabs([['in',kind[0]+' '+used+'/'+p.lvl],['bag','🎒 '+(m.inv??m.drips+m.caps+m.pollens)],['zap','⚡']]));
+    const id=p.id;
+    const cur=()=>D.plants.find(x=>x.id===id);
+    const room=()=>{const c=cur();return c&&near(c)&&c.lvl-c.bots-c.m1-c.m2-c.m3-(c.stored||[]).length>0};
+    const COUNT={bot:'bots',drip:'m1',cap:'m2',pollen:'m3'},STOCK={bot:'sbots',drip:'drips',cap:'caps',pollen:'pollens'};
+    nodes.push(note('Зажми + или −, чтобы перенести все такие предметы.'));
     if(tab==='in'){
       for(const [k,ico,name,desc,cnt] of KINDS)for(let i=0;i<cnt;i++)
-        nodes.push(row(ico,name,desc,btn('−',()=>api('unmod',{id:p.id,kind:k}),!close,'round')));
+        nodes.push(row(ico,name,desc,holdBtn('−',()=>api('unmod',{id,kind:k}),()=>cur()?.[COUNT[k]]>0&&['unmod',{id,kind:k}],!close,'round')));
       for(const x of stored){const [ico,name]=MODS[x.kind];
-        nodes.push(row(ico,name,'лежит на складе грядки',btn('−',()=>api('store_out',{id:p.id,item:x.id}),!close,'round')))}
+        nodes.push(row(ico,name,'лежит на складе грядки',holdBtn('−',()=>api('store_out',{id,item:x.id}),()=>{const o=cur()?.stored?.find(o=>o.kind===x.kind);return o&&['store_out',{id,item:o.id}]},!close,'round')))}
       if(p.stored)for(const [to,from,have] of [['cap','drip',p.m1],['pollen','cap',p.m2]])
         nodes.push(row(MODS[to][0],'Крафт: '+MODS[to][1],'3 '+MODS[from][0]+' в грядке + 20 💎 · сейчас '+have+'/3',
           btn('Крафт',()=>api('craft',{id:p.id,kind:to}),!close||have<3||m.gems<20)));
@@ -522,13 +559,13 @@ function card(){
     }else if(tab==='bag'){
       for(const [k,ico,name,desc,,have] of KINDS)
         nodes.push(row(ico,name,k==='bot'?desc+(m.sbots?' · есть '+m.sbots:' · 150 🍯'):desc+' · есть '+have,
-          btn('+',()=>k==='bot'?api('bot',{id:p.id}):api('mod',{id:p.id,kind:k}),!close||!free||(k==='bot'?(!m.sbots&&m.honey<150)||p.bots>=10:!have),'round add')));
+          holdBtn('+',()=>k==='bot'?api('bot',{id}):api('mod',{id,kind:k}),()=>room()&&D.me[STOCK[k]]>0&&(k!=='bot'||cur().bots<10)&&(k==='bot'?['bot',{id}]:['mod',{id,kind:k}]),!close||!free||(k==='bot'?(!m.sbots&&m.honey<150)||p.bots>=10:!have),'round add')));
       if(p.stored){
-        const put=(ico,name,desc,args)=>nodes.push(row(ico,name,desc,btn('+',()=>api('store_in',{id:p.id,...args}),!close||!free,'round add')));
-        for(const x of m.mods.filter(x=>!x.on)){const [ico,name,desc]=MODS[x.kind];put(ico,name,desc,{mod:x.id})}
-        if(m.wasps>0)put('🐝','Оса','есть '+m.wasps,{kind:'wasp'});
-        if(m.barrels>0)put('🛢️','Бочка мёда','есть '+m.barrels,{kind:'hbarrel'});
-        for(const [kind,[ico,name]] of Object.entries(FOOD))if(m.food[kind]>0)put(ico,name,'есть '+m.food[kind],{kind});
+        const put=(ico,name,desc,args,next)=>nodes.push(row(ico,name,desc,holdBtn('+',()=>api('store_in',{id,...args}),()=>{const a=room()&&next();return a&&['store_in',{id,...a}]},!close||!free,'round add')));
+        for(const x of m.mods.filter(x=>!x.on)){const [ico,name,desc]=MODS[x.kind];put(ico,name,desc,{mod:x.id},()=>{const o=D.me.mods.find(o=>!o.on&&o.kind===x.kind);return o&&{mod:o.id}})}
+        if(m.wasps>0)put('🐝','Оса','есть '+m.wasps,{kind:'wasp'},()=>D.me.wasps>0&&{kind:'wasp'});
+        if(m.barrels>0)put('🛢️','Бочка мёда','есть '+m.barrels,{kind:'hbarrel'},()=>D.me.barrels>0&&{kind:'hbarrel'});
+        for(const [kind,[ico,name]] of Object.entries(FOOD))if(m.food[kind]>0)put(ico,name,'есть '+m.food[kind],{kind},()=>D.me.food[kind]>0&&{kind});
       }
     }else{
       nodes.push(note('Буст ускоряет все твои грядки на час: +4% за каждую грядку с 50 уровня, раз в день.'),
@@ -592,19 +629,31 @@ function guards(p){
   }).join('');
 }
 const marks=new Map();let seen=new Set();
-function mark(key,p,icon,opts,click){
+function onHold(el,fn){
+  let t=0,x=0,y=0;
+  const stop=()=>{clearTimeout(t);removeEventListener('pointerup',stop);removeEventListener('pointercancel',stop)};
+  el.addEventListener('pointerdown',e=>{
+    stop();el.held=false;x=e.clientX;y=e.clientY;
+    addEventListener('pointerup',stop);addEventListener('pointercancel',stop);
+    t=setTimeout(()=>{stop();el.held=true;navigator.vibrate&&navigator.vibrate(30);fn()},550);
+  });
+  el.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)stop()});
+  el.addEventListener('contextmenu',e=>e.preventDefault());
+}
+function mark(key,p,icon,opts,click,hold){
   // задержка анимации стражи меняется каждый раз, в сравнении её не учитываем
   const sig=(icon.options.className||'')+icon.options.html.replace(/animation-delay:-\d+ms/g,'');
   let m=marks.get(key);seen.add(key);
   if(!m){
     m={k:L.marker(ll(p),{icon,interactive:!!click,...opts}).addTo(layer),sig,x:p.x,y:p.y};
-    if(click)m.k.on('click',()=>m.click());
+    if(click)m.k.on('click',()=>{const el=m.k.getElement();if(el&&el.held){el.held=false;return}m.click()});
+    if(hold)onHold(m.k.getElement(),()=>m.hold&&m.hold());
     marks.set(key,m);
   }else{
     if(m.sig!==sig){m.k.setIcon(icon);m.sig=sig}
     if(m.x!==p.x||m.y!==p.y){m.k.setLatLng(ll(p));m.x=p.x;m.y=p.y}
   }
-  m.click=click;
+  m.click=click;m.hold=hold;
 }
 const glide=(icon,fast)=>{icon.options.className='glide'+(fast?' fast':'');return icon};
 // мой аватар и круги плавно переезжают на новую точку
@@ -629,6 +678,27 @@ function drawSelf(){
   };
   step(start);
 }
+async function rpc(name,args){
+  const r=await fetch(URL_.replace(/game$/,name),{method:'POST',headers:{apikey:KEY_,'Content-Type':'application/json'},
+    body:JSON.stringify({init_data:(tg&&tg.initData)||'',...args})});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error((j&&j.message)||'Ошибка сервера '+r.status);
+  return j;
+}
+const collecting=new Set();
+async function collectOne(p){
+  if(collecting.has(p.id))return;
+  collecting.add(p.id);
+  try{const n=await rpc('collect_one',{plant:p.id});if(n>0){popup(p,'+'+num(n)+' 🍯','crit');await api('state')}}
+  catch(e){say(e.message)}
+  finally{collecting.delete(p.id)}
+}
+function collectAll(){
+  const list=mine().filter(p=>near(p)&&p.wilt==null&&p.store>=1);
+  if(!list.length){say('В зелёном круге пока нечего собирать.');return}
+  list.slice(0,25).forEach((p,i)=>popup(p,'+'+num(p.store)+' 🍯','crit',i*40));
+  api('collect');
+}
 function render(){
   const detail=map.getZoom()>=DETAIL_ZOOM;
   if(!D)return ui();
@@ -642,7 +712,8 @@ function render(){
     // чужие — внутри большого круга, свои — только когда повреждены
     const bar=detail&&p.hpp!=null&&(p.mine?p.hpp<1:pos&&dist(p,pos)<=ATTACK)?hpBar(p.hpp):'';
     mark('p'+p.id,p,pin(top+icon+(detail?'<sup>'+esc(p.ava)+'</sup>':'')+bar+guards(p),sel===p.id?'sel':''),{},
-      ()=>{if(aim&&aim.id!==p.id)stopFire();sel=p.id;ghost=null;tab=null;sheet=null;card();render()});
+      ()=>{if(aim&&aim.id!==p.id)stopFire();if(p.mine&&near(p)&&p.wilt==null&&p.store>=1)collectOne(p);sel=p.id;ghost=null;tab=null;sheet=null;card();render()},
+      ()=>collectAll());
   });
   D.lotuses.forEach(f=>mark('l'+f.x+','+f.y,f,pin('🪷'),{}));
   D.drops.forEach(f=>mark('d'+f.x+','+f.y,f,pin('🍯<small>'+num(f.honey)+'</small>'),{}));
@@ -665,7 +736,7 @@ function drawWasps(){
   });
 }
 function ui(){
-  const m=D&&D.me,ready=readyNear();
+  const m=D&&D.me;
   $('top').textContent=m?'🎒 '+(m.inv??m.mods.length)+'/'+m.cap+'  ❤️ '+m.hp+'  🍯 '+num(m.honey)+'  💎 '+m.gems+'  🪷 '+m.lotus:'';
   const s=SEASONS[Math.floor(Date.now()/6048e5)%4];
   const raid=D&&(D.attacks||[]).some(a=>a.atme);
@@ -674,7 +745,6 @@ function ui(){
   const a=$('act');a.disabled=false;
   if(m&&m.dead>0){a.textContent='💀 Возрождение '+Math.ceil(m.dead)+' с';a.disabled=true}
   else if(!pos){a.textContent=watching?'Ищу спутники…':'Включить GPS';a.disabled=watching||!m}
-  else if(ready>0)a.textContent='Собрать '+num(ready)+' 🍯';
   else{const n=inCircle();a.textContent=n<25?'Посадить ('+price()+' 🍯) · в круге '+n+'/25':'В круге 25/25';a.disabled=!m||n>=25}
   const f=m&&m.hp<m.maxhp&&!(m.dead>0)&&bestFood();
   $('eat').hidden=!f;if(f)$('eat').textContent=FOOD[f][0];
@@ -718,7 +788,7 @@ map.on('click',e=>{
 });
 $('act').onclick=()=>{
   if(!pos){gps();return}
-  if(readyNear()>0)api('collect');else askPlant({...pos});
+  askPlant({...pos});
 };
 $('me').onclick=()=>show('profile',profile);
 $('sx').onclick=close_;
@@ -741,6 +811,32 @@ $('start').onclick=()=>api(D?'profile':'join',{nick:$('nick').value.trim(),ava})
 // раз в 5 секунд сообщаем где мы и получаем свежую карту
 setInterval(()=>{if(D&&(D.attacks||[]).length)render()},1000);
 setInterval(()=>{if(document.hidden||!D)return;if(pos){sent=Date.now();api('move',pos)}else api('state')},5000);
+const EMOS=['🤣','😀','😡','👋','👌','👀','📍','🐷'];
+let lastChat=0,chatBusy=false;
+async function chat(msg){
+  if(!D||!msg&&chatBusy)return;
+  chatBusy=true;
+  try{
+    for(const c of await rpc('chat',{msg:msg||null,since:lastChat})){
+      if(c.id<=lastChat)continue;
+      lastChat=c.id;
+      if(EMOS.includes(c.msg)){
+        const who_=c.mine?pos:D.players.find(o=>o.pid===c.pid);
+        if(who_)popup(who_,c.msg,'crit');
+      }
+      const e=h('div',{},h('b',{textContent:c.ava+' '+c.nick}),c.msg);
+      $('chats').append(e);setTimeout(()=>e.remove(),7000);
+      while($('chats').children.length>3)$('chats').firstChild.remove();
+    }
+  }catch(e){if(msg)say(e.message)}
+  finally{chatBusy=false}
+}
+$('talk').onclick=()=>{if(sheet)close_();$('wheel').hidden=!$('wheel').hidden};
+EMOS.forEach(x=>$('emos').append(btn(x,()=>{$('wheel').hidden=true;chat(x)})));
+$('send').onclick=()=>{const t=$('text').value.trim();if(!t)return;$('text').value='';$('wheel').hidden=true;chat(t)};
+$('text').onkeydown=e=>{if(e.key==='Enter')$('send').onclick()};
+map.on('click',()=>$('wheel').hidden=true);
+setInterval(()=>{if(!document.hidden)chat()},4000);
 render();
 api('state',{fresh:true});
 </script>
