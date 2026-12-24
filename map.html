@@ -104,6 +104,10 @@ button:active:not(:disabled){transform:scale(.94)}
 button{transition:transform .08s,opacity .2s}
 #sheet{animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(40px);opacity:.3}}
+#firebar{display:flex;gap:8px;padding:0 14px 10px;flex:none}
+#firebar[hidden],#firebar button[hidden]{display:none}
+#firebar button{flex:1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#firebar button.on{filter:brightness(1.35);transform:scale(.96)}
 </style>
 </head>
 <body>
@@ -133,6 +137,7 @@ button{transition:transform .08s,opacity .2s}
 </div>
 <div id="sheet">
   <div id="shead"><div id="sico"></div><div><b id="stitle"></b> <span id="slvl" class="badge"></span><div id="ssub"></div></div><button id="sx" aria-label="Закрыть">✕</button></div>
+  <div id="firebar" hidden><button id="fire" class="red big"></button><button id="fire2" class="gray big" hidden></button></div>
   <div id="sbody"></div>
 </div>
 <script>
@@ -174,12 +179,12 @@ function api(action,args={}){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    const lvlWas=D&&D.me.level,hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;if(action==='join'||action==='profile')$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();otherShots(j.shots);if(pos&&!document.hidden)(j.npcs||[]).filter(n=>n.atme).slice(0,3).forEach(n=>volley(pos,n));if(lvlWas&&j.me.level>lvlWas)levelUp(j.me.level);
+    const lvlWas=D&&D.me.level,hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;retarget();if(action==='join'||action==='profile')$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();otherShots(j.shots);if(lvlWas&&j.me.level>lvlWas)levelUp(j.me.level);
     if(to)setTimeout(()=>shotFx(to,j.msg),aimPan());
     if(pos&&j.me.dead>0&&!deadWas)popup(pos,'☠️','hurt');
     else if(pos&&j.me.hp<hpWas)popup(pos,'-'+(hpWas-j.me.hp),'hurt');
   };
-  busy=busy.then(run).catch(e=>{if(action==='shoot')stopFire();say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message)});
+  busy=busy.then(run).catch(e=>{if(action==='shoot'){stopFire();last=null}say(e.message==='Failed to fetch'?'Нет связи с сервером.':e.message)});
   return busy;
 }
 
@@ -228,6 +233,7 @@ const tabs=list=>h('div',{className:'tabs'},...list.map(([id,text])=>btn(text,()
 function open_(kind,ico,title,lvl,sub,nodes){
   const box=$('sbody'),top=sheet===kind?box.scrollTop:0;
   sheet=kind;$('sico').textContent=ico;$('stitle').textContent=title;$('slvl').textContent=lvl||'';$('slvl').hidden=!lvl;$('ssub').textContent=sub||'';
+  $('firebar').hidden=!['player','npc','card'].includes(kind)||(kind==='card'&&!!(D.plants.find(p=>p.id===sel)||{}).mine);
   const next=nodes.filter(Boolean),// номера вещей тоже сравниваем, чтобы кнопки не остались от старых
     html=next.map(n=>n.outerHTML).join('')+((D&&D.me.mods)||[]).map(x=>x.id)+'|'+((D&&D.plants.find(p=>p.id===sel)||{}).stored||[]).map(x=>x.id);
   if(box.dataset.kind!==kind+sel+who||box.dataset.html!==html){box.replaceChildren(...next);box.dataset.kind=kind+sel+who;box.dataset.html=html;box.scrollTop=top}
@@ -238,8 +244,8 @@ function redraw(){
   if(document.activeElement&&document.activeElement.id==='cnt')return;
   ({card,profile,quests,shop,player,leaders,npc})[sheet]?.();
 }
-function show(kind,fn){aim=null;sel=null;ghost=null;tab=null;sheet=null;fn();render()}
-function close_(){aim=null;sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
+function show(kind,fn){stopFire();sel=null;ghost=null;tab=null;sheet=null;fn();render()}
+function close_(){stopFire();last=null;sheet=null;sel=null;ghost=null;$('sheet').style.display='none';render()}
 
 // ---- эффекты боя: пульки и цифры урона ----
 const point=p=>map.latLngToContainerPoint(ll(p));
@@ -264,18 +270,17 @@ function levelUp(l){
   if(tg&&tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');
 }
 const NPC=n=>n.patrol?['👮','Патруль '+n.power+' ур.']:['🥷','Бродяга'];
-const targetOf=t=>t&&D&&(t.npc?(D.npcs||[]).find(n=>n.id===t.npc):t.pid?D.players.find(o=>o.pid===t.pid):D.plants.find(p=>p.id===t.id));
+const targetOf=t=>t&&D&&(t.guard?D.plants.find(p=>p.id===t.id):t.npc?(D.npcs||[]).find(n=>n.id===t.npc):t.pid?D.players.find(o=>o.pid===t.pid):D.plants.find(p=>p.id===t.id));
 function shotFx(to,msg){
   if(!to||!pos||!msg)return;
   const hit=msg.match(/Урон (\d+)/),kill=/Ты убил|уничтожена/.test(msg);
   if(!hit&&!kill)return;
-  volley(to,pos);
   const crit=msg.includes('крит');
   popup(to,kill?'☠️':'-'+hit[1]+(crit?' крит!':''),crit?'crit':'',300);
 }
-function volley(to,from){
+function volley(to,from,n){
   const a=point(from),b=point(to),turn=Math.atan2(b.y-a.y,b.x-a.x);
-  for(let i=0;i<3;i++){
+  for(let i=0;i<(n||3);i++){
     fx('bullet','',[{transform:`translate(${a.x}px,${a.y}px) rotate(${turn}rad)`},{transform:`translate(${b.x}px,${b.y}px) rotate(${turn}rad)`}],260,i*200);
     fx('boom','💥',[{transform:`translate(${b.x}px,${b.y}px) scale(.3)`,opacity:0},{transform:`translate(${b.x}px,${b.y}px) scale(.9)`,opacity:1,offset:.3},
       {transform:`translate(${b.x}px,${b.y}px) scale(.5)`,opacity:0}],220,260+i*200);
@@ -299,23 +304,78 @@ function showFight(to){
 }
 let panUntil=0;
 const aimPan=()=>Math.max(0,panUntil-Date.now());
-// стрельба: раз в секунду сервер засчитывает до 3 ударов
-function fire(target){aim=target;showFight(targetOf(target));api('shoot',aim);redraw()}
-function stopFire(){if(!aim)return;aim=null;redraw()}
-const fireBtn=(target,off)=>{const on=aim&&aim.id===target.id&&aim.pid===target.pid&&aim.npc===target.npc;
-  return on?btn('✋ Перестать',stopFire,false,'gray big'):btn('Атаковать',()=>fire(target),off,'red big')};
-setInterval(()=>{if(aim&&!document.hidden)api('shoot',aim)},1100);
+// стрельба: пока палец на кнопке, летят пульки; урон сервер считает раз в секунду
+let last=null,lastAt=0,pending=false;
+function shoot(){
+  const to=targetOf(aim);
+  if(!to||!pos){stopFire();return}
+  volley(to,pos,1);
+  if(!pending&&Date.now()-lastAt>=1050){
+    pending=true;lastAt=Date.now();last={...aim};
+    api('shoot',{...aim}).finally(()=>pending=false);
+  }
+}
+function stopFire(){aim=null;$('fire').classList.remove('on');$('fire2').classList.remove('on')}
+for(const id of ['fire','fire2']){
+  const b=$(id);
+  b.addEventListener('pointerdown',e=>{
+    if(b.disabled||!b.target)return;
+    e.preventDefault();b.setPointerCapture(e.pointerId);
+    stopFire();b.classList.add('on');aim={...b.target};showFight(targetOf(aim));shoot();
+  });
+  for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,stopFire);
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+}
+addEventListener('blur',stopFire);
+document.addEventListener('visibilitychange',stopFire);
+setInterval(()=>{if(aim&&!document.hidden)shoot()},220);
+// боты, которые достают до меня, постреливают
+setInterval(()=>{if(!D||!pos||document.hidden||D.me.dead>0)return;(D.npcs||[]).filter(n=>n.atme).slice(0,6).forEach(n=>volley(pos,n,1))},800);
+function setFire(target,off,guard){
+  const f=$('fire'),g=$('fire2');$('firebar').hidden=false;
+  f.target=target;f.disabled=!!off;f.textContent='🔫 Зажми и стреляй';
+  g.hidden=!guard;g.target=guard;g.disabled=!!off;g.textContent='🤖 Бить стражу';
+}
+// убили цель — берём ближайшую такую же в большом круге
+const closest=list=>list.filter(o=>dist(o,pos)<=ATTACK).sort((a,b)=>dist(a,pos)-dist(b,pos))[0];
+function retarget(){
+  const t=last;
+  if(!t||!pos||Date.now()-lastAt>4000||t.pid)return;
+  const cur=targetOf(t);
+  let next=null;
+  if(t.guard){
+    if(cur&&cur.wilt==null&&cur.guards)return;
+    if(cur&&cur.wilt==null)next={id:cur.id};
+  }else if(t.npc){
+    if(cur)return;
+    const list=D.npcs||[],same=list.filter(n=>n.patrol===t.patrol);
+    const n=closest(same)||closest(list);
+    if(n)next={npc:n.id,patrol:n.patrol};
+  }else if(cur&&cur.wilt==null)return;
+  if(!next&&!t.npc){
+    const p=closest(D.plants.filter(p=>!p.mine&&p.wilt==null&&p.id!==t.id));
+    if(p)next={id:p.id};
+  }
+  last=null;
+  const holding=!!aim;
+  if(!next){stopFire();return}
+  if(next.npc){if(sheet==='npc')who=next.npc}
+  else if(sheet==='card')sel=next.id;
+  if(holding){stopFire();aim=next;$('fire').classList.add('on');last={...next};showFight(targetOf(next))}
+}
 function player(){
   const o=D.players.find(x=>x.pid===who);if(!o)return close_();
   const far=!pos||dist(o,pos)>ATTACK;
   open_('player',o.ava,o.nick,o.level,'❤️ '+o.hp+' / '+o.maxhp+(o.safe?'\n✨ Неуязвим':''),
-    [fireBtn({pid:o.pid},far||o.safe||D.me.dead>0),far&&note('Игрок вне твоего большого круга.')]);
+    [far&&note('Игрок вне твоего большого круга.')]);
+  setFire({pid:o.pid},far||o.safe||D.me.dead>0);
 }
 function npc(){
   const n=(D.npcs||[]).find(x=>x.id===who);if(!n)return close_();
   const far=!pos||dist(n,pos)>ATTACK,[ico,name]=NPC(n);
   open_('npc',ico,name,'','❤️ '+n.hp+' / '+Math.round(n.maxhp),
-    [fireBtn({npc:n.id},far||D.me.dead>0),far&&note('Бот вне твоего большого круга.'),note('Убьёшь — придёт патруль. С 5% шансом выпадает мод.')]);
+    [far&&note('Бот вне твоего большого круга.'),note('Убьёшь — придёт патруль. С 5% шансом выпадает мод.')]);
+  setFire({npc:n.id,patrol:n.patrol},far||D.me.dead>0);
 }
 function quests(){
   const m=D.me;
@@ -389,7 +449,7 @@ const inCircle=()=>mine().filter(p=>near(p)).length;
 function askPlant(p){
   if(inCircle()>=25){say('В зелёном круге уже 25 твоих грядок. Отойди на свободную землю.');return}
   if(crowded(p)||crowded(pos)){say('Здесь уже 50 растений. Найди место посвободнее.');return}
-  sel=null;aim=null;ghost=p;
+  sel=null;stopFire();ghost=p;
   open_('plant','🌼','Посадить ромашку здесь?','','Цена: '+price()+' 🍯. У тебя: '+D.me.honey+'.',[
     btn('Да, посадить',()=>{const at=ghost;close_();api('plant',at)},D.me.honey<price(),'big'),btn('Отмена',close_,false,'gray')]);
   render();
@@ -401,7 +461,7 @@ function hpBar(part){
 }
 // массовая посадка и улучшение: сначала показываем, сколько это будет стоить
 function confirmMass(ico,title,text,action,off){
-  sel=null;aim=null;ghost=null;
+  sel=null;stopFire();ghost=null;
   open_('mass',ico,title,'',text,[btn('Да',()=>{close_();api(action)},off,'big'),btn('Отмена',close_,false,'gray')]);
   render();
 }
@@ -430,11 +490,13 @@ function card(){
     const far=!pos||dist(p,pos)>ATTACK,max=Math.min(m.limit,m.wasps),old=$('cnt');
     const inp=h('input',{id:'cnt',type:'number',min:1,max,placeholder:'Сколько ос'});
     inp.value=Math.min(old?old.value:max,max)||'';
-    return open_('card',kind[0],kind[1],p.lvl,'Построил '+p.ava+' '+p.nick+(gone?'\n'+gone:''),wilted?[restore]:[
+    open_('card',kind[0],kind[1],p.lvl,'Построил '+p.ava+' '+p.nick+(gone?'\n'+gone:''),wilted?[restore]:[
       p.hpp!=null&&h('div',{className:'center',innerHTML:'Здоровье'+hpBar(p.hpp).replace('class="hpbar"','class="hpbar" style="width:100%;height:12px"')}),
-      fireBtn({id:p.id},far||m.dead>0),
       inp,btn('🐝 Отправить ос (есть '+m.wasps+', до '+m.limit+')',()=>{const n=+$('cnt').value;close_();api('attack',{id:p.id,n})},!pos||!max),
       far&&note('Грядка вне большого круга: стрелять нельзя, но осы долетят.')]);
+    if(wilted)$('firebar').hidden=true;
+    else setFire({id:p.id},far||m.dead>0,p.guards>0&&{id:p.id,guard:1});
+    return;
   }
   const stored=p.stored||[],used=p.bots+p.m1+p.m2+p.m3+stored.length,free=used<p.lvl;
   const sub='🍯 '+num(p.store)+' / '+num(p.cap)+' (+'+num(p.rate)+'/ч) · ❤️ '+p.hp+' / '+p.maxhp+(gone?'\n'+gone:!close?'\nПодойди ближе, чтобы она была в зелёном круге.':'');
@@ -580,15 +642,15 @@ function render(){
     // чужие — внутри большого круга, свои — только когда повреждены
     const bar=detail&&p.hpp!=null&&(p.mine?p.hpp<1:pos&&dist(p,pos)<=ATTACK)?hpBar(p.hpp):'';
     mark('p'+p.id,p,pin(top+icon+(detail?'<sup>'+esc(p.ava)+'</sup>':'')+bar+guards(p),sel===p.id?'sel':''),{},
-      ()=>{if(aim&&aim.id!==p.id)aim=null;sel=p.id;ghost=null;tab=null;sheet=null;card();render()});
+      ()=>{if(aim&&aim.id!==p.id)stopFire();sel=p.id;ghost=null;tab=null;sheet=null;card();render()});
   });
   D.lotuses.forEach(f=>mark('l'+f.x+','+f.y,f,pin('🪷'),{}));
   D.drops.forEach(f=>mark('d'+f.x+','+f.y,f,pin('🍯<small>'+num(f.honey)+'</small>'),{}));
   D.players.forEach(o=>mark('u'+o.pid,o,glide(pin(esc(o.ava)+'<small>'+esc(o.nick)+' · ❤️'+o.hp+(o.safe?' ✨':'')+'</small>')),{zIndexOffset:500},
-    ()=>{if(aim&&aim.pid!==o.pid)aim=null;sel=null;ghost=null;who=o.pid;sheet=null;player()}));
+    ()=>{if(aim&&aim.pid!==o.pid)stopFire();sel=null;ghost=null;who=o.pid;sheet=null;player()}));
   drawWasps();
   (D.npcs||[]).forEach(n=>mark('n'+n.id,n,glide(pin(NPC(n)[0]+(detail?hpBar(n.hp/n.maxhp):''))),{zIndexOffset:400},
-    ()=>{aim=null;sel=null;ghost=null;who=n.id;sheet=null;npc();render()}));
+    ()=>{stopFire();sel=null;ghost=null;who=n.id;sheet=null;npc();render()}));
   if(ghost)mark('ghost',ghost,pin('📍'),{});
   for(const [key,m] of marks)if(!seen.has(key)){layer.removeLayer(m.k);marks.delete(key)}
   if(pos)drawSelf();
