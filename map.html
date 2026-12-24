@@ -125,6 +125,16 @@ button{transition:transform .08s,opacity .2s}
 #say input{flex:1;min-width:0;border:0;border-radius:22px;padding:12px 16px;font:16px system-ui}
 #say button{background:#0a84ff;color:#fff;border-radius:22px}
 .ico-hold,.round,.leaflet-marker-icon{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dmg.xp{color:#3ea6ff}
+#msg,#chats div{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#msg::after{content:'';position:absolute;left:50%;bottom:4px;width:34px;height:4px;margin-left:-17px;border-radius:2px;background:#0004}
+#hist{position:fixed;left:0;right:0;top:0;max-height:75dvh;z-index:1700;display:flex;flex-direction:column;background:#161b22f7;color:#fff;border-radius:0 0 24px 24px;box-shadow:0 6px 24px #000c;animation:drop .25s ease-out;padding-top:var(--tg-content-safe-area-inset-top,0px)}
+#hist[hidden]{display:none}
+#hhead{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 8px;touch-action:none}
+#hhead button{width:36px;height:36px;padding:0;border-radius:50%;background:#000;color:#fff}
+#hlist{overflow:auto;min-height:0;padding:0 14px 16px;display:flex;flex-direction:column;gap:6px;overscroll-behavior:contain}
+#hlist div{flex:none;background:#ffffff14;border-radius:14px;padding:8px 12px;font-size:14px;overflow-wrap:anywhere}
+#hlist small{display:block;opacity:.65;font-size:11px}
 </style>
 </head>
 <body>
@@ -138,6 +148,7 @@ button{transition:transform .08s,opacity .2s}
   <button id="eat" aria-label="Съесть" hidden></button>
   <button id="home" aria-label="К моему аватару">🎯</button>
   <button id="talk" aria-label="Чат и эмоции">💬</button>
+  <button id="bell" aria-label="История уведомлений">🔔</button>
 </div>
 <div id="bottom">
   <div id="msg">Включи GPS, чтобы появиться на карте.</div>
@@ -147,6 +158,7 @@ button{transition:transform .08s,opacity .2s}
   <button id="me"></button>
 </div>
 <div id="chats"></div>
+<div id="hist" hidden><div id="hhead"><b>Уведомления и чат</b><button id="hx" aria-label="Закрыть">✕</button></div><div id="hlist"></div></div>
 <div id="wheel" hidden><div id="emos"></div><div id="say"><input id="text" maxlength="120" placeholder="Сообщение игрокам"><button id="send">➤</button></div></div>
 <div id="hello">
   <b>Выбери аватарку и никнейм</b>
@@ -190,8 +202,17 @@ const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',
 
 let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0,got=0,sheet=null,ghost=null,aim=null,who=null,tab=null;
 let sayTimer=0;
+let history_=[];
+try{history_=JSON.parse(localStorage.getItem('gryadki_hist'))||[]}catch(e){}
+function remember(from,text){
+  const last_=history_[0];
+  if(last_&&last_.from===from&&last_.text===text&&Date.now()-last_.t<10000)return;
+  history_.unshift({from,text,t:Date.now()});history_.length=Math.min(history_.length,100);
+  try{localStorage.setItem('gryadki_hist',JSON.stringify(history_))}catch(e){}
+}
 function say(t){
   if(/^Урон /.test(t))return;
+  remember('🔔 Игра',t);
   const m=$('msg');m.textContent=t;clearTimeout(sayTimer);sayTimer=setTimeout(()=>m.textContent='',4000);
 }
 // запросы идут по одному, чтобы ответы не перепутались
@@ -203,7 +224,8 @@ function api(action,args={}){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    const lvlWas=D&&D.me.level,hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;retarget();if(action==='join'||action==='profile')$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();otherShots(j.shots);if(lvlWas&&j.me.level>lvlWas)levelUp(j.me.level);
+    const xpWas=D&&D.me.xp,lvlWas=D&&D.me.level,hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;retarget();if(action==='join'||action==='profile')$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();otherShots(j.shots);if(lvlWas&&j.me.level>lvlWas)levelUp(j.me.level);
+    if(pos&&xpWas!=null&&j.me.xp>xpWas)popup(pos,'+'+num(j.me.xp-xpWas)+' опыта','xp',450);
     if(to)setTimeout(()=>shotFx(to,j.msg),aimPan());
     if(pos&&j.me.dead>0&&!deadWas)popup(pos,'☠️','hurt');
     else if(pos&&j.me.hp<hpWas)popup(pos,'-'+(hpWas-j.me.hp),'hurt');
@@ -811,7 +833,7 @@ $('start').onclick=()=>api(D?'profile':'join',{nick:$('nick').value.trim(),ava})
 // раз в 5 секунд сообщаем где мы и получаем свежую карту
 setInterval(()=>{if(D&&(D.attacks||[]).length)render()},1000);
 setInterval(()=>{if(document.hidden||!D)return;if(pos){sent=Date.now();api('move',pos)}else api('state')},5000);
-const EMOS=['🤣','😀','😡','👋','👌','👀','📍','🐷'];
+const EMOS=['🤣','😀','😡','👋','👌','👀'];
 let lastChat=0,chatBusy=false;
 async function chat(msg){
   if(!D||!msg&&chatBusy)return;
@@ -825,6 +847,7 @@ async function chat(msg){
         if(who_)popup(who_,c.msg,'crit');
       }
       const e=h('div',{},h('b',{textContent:c.ava+' '+c.nick}),c.msg);
+      remember(c.ava+' '+c.nick,c.msg);
       $('chats').append(e);setTimeout(()=>e.remove(),7000);
       while($('chats').children.length>3)$('chats').firstChild.remove();
     }
@@ -837,6 +860,23 @@ $('send').onclick=()=>{const t=$('text').value.trim();if(!t)return;$('text').val
 $('text').onkeydown=e=>{if(e.key==='Enter')$('send').onclick()};
 map.on('click',()=>$('wheel').hidden=true);
 setInterval(()=>{if(!document.hidden)chat()},4000);
+// потянуть уведомление вниз — открыть историю, потянуть шапку вверх — закрыть
+function openHist(){
+  $('wheel').hidden=true;
+  $('hlist').replaceChildren(...history_.map(x=>h('div',{},h('small',{textContent:x.from+' · '+new Date(x.t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}),x.text)));
+  if(!history_.length)$('hlist').append(h('div',{textContent:'Пока пусто.'}));
+  $('hist').hidden=false;$('hlist').scrollTop=0;
+}
+const closeHist=()=>$('hist').hidden=true;
+function swipe(el,dir,fn){
+  let y=null;
+  el.addEventListener('pointerdown',e=>{if(e.target.tagName!=='BUTTON'){y=e.clientY;el.setPointerCapture(e.pointerId)}});
+  el.addEventListener('pointermove',e=>{if(y!=null&&(e.clientY-y)*dir>25){y=null;fn()}});
+  for(const ev of ['pointerup','pointercancel'])el.addEventListener(ev,()=>y=null);
+}
+swipe($('msg'),1,openHist);swipe($('chats'),1,openHist);swipe($('hhead'),-1,closeHist);
+$('bell').onclick=openHist;$('hx').onclick=closeHist;
+map.on('click',closeHist);
 render();
 api('state',{fresh:true});
 </script>
