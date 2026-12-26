@@ -483,10 +483,15 @@ function shop(){
     buy('✨','Пыльца +900%','из 3 🏠','20 💎',m.caps<3||m.gems<20,b('pollen')),
     buy('🪷','Особый цветок','для нового растения','3 💎',m.gems<3,b('lotus')),
     wasps(1),wasps(5),wasps(20),
+    note('Амулеты действуют на все грядки и складываются. Сейчас: +'+amulets(m.items)+'% мёда.'),
     once('🍀','Клеверный амулет','мёда +15%','clover',12,2),
     once('🛢️','Дубовая бочка','мёда +20%','barrel',15,4),
     once('🌞','Солнечный амулет','мёда +30%','sun',30,7),
     once('👑','Золотая корона','мёда +25%','crown',40,10)]);
+}
+// общая прибавка купленных амулетов, % (та же формула, что на сервере)
+function amulets(i={}){
+  return Math.round(((1+(i.clover?.15:0)+(i.sun?.3:0))*(i.barrel?1.2:1)*(i.crown?1.25:1)-1)*100);
 }
 function leaders(){
   if(!['xp','day','plants'].includes(tab))tab='xp';
@@ -566,9 +571,16 @@ function card(){
     else setFire({id:p.id},far||m.dead>0,p.guards>0&&{id:p.id,guard:1});
     return;
   }
+  // сколько грядка даёт прямо сейчас: амулеты уже в p.rate, добавляем сезон и буст
+  const season=Math.floor(Date.now()/6048e5)%4,sk=season===3&&p.lvl>=70?1:SEASONS[season][1];
+  const bk=m.boost_left>0?1+.04*mine().filter(x=>x.lvl>=50).length:1,am=amulets(m.items);
+  const full=p.store>=p.cap-1;
   const stored=p.stored||[],used=p.bots+p.m1+p.m2+p.m3+stored.length,free=used<p.lvl;
-  const sub='🍯 '+num(p.store)+' / '+num(p.cap)+' (+'+num(p.rate)+'/ч) · ❤️ '+p.hp+' / '+p.maxhp+(gone?'\n'+gone:!close?'\nПодойди ближе, чтобы она была в зелёном круге.':'');
+  const sub='🍯 '+num(p.store)+' / '+num(p.cap)+' (+'+num(p.rate*sk*bk)+'/ч) · ❤️ '+p.hp+' / '+p.maxhp+(gone?'\n'+gone:!close?'\nПодойди ближе, чтобы она была в зелёном круге.':'');
   const nodes=[];
+  const bonus=[am>0&&'🍀 амулеты +'+am+'%',bk>1&&'⚡ буст +'+Math.round((bk-1)*100)+'% ('+Math.ceil(m.boost_left/60)+' мин)',sk!==1&&SEASONS[season][0]+' x'+sk].filter(Boolean);
+  if(bonus.length)nodes.push(note('Уже учтено в выработке: '+bonus.join(' · ')));
+  if(full&&!wilted)nodes.push(note('⚠️ Склад полон, мёд не копится. Собери его.'));
   if(wilted)nodes.push(restore);
   else{
     if(p.lvl<160){const c=upCost(p.lvl),n=PLANTS[tier(p.lvl+1)];
