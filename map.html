@@ -85,12 +85,14 @@ button.gray{background:#5b6b5d;color:#fff}
 .boom{font-size:40px;margin:-24px 0 0 -24px}
 .pin{display:flex;flex-direction:column;align-items:center;white-space:nowrap;text-shadow:0 1px 3px #000;font-size:26px;line-height:28px}
 .pin small{font:700 11px system-ui;color:#fff;line-height:13px}
+.pin.mini{font-size:15px;line-height:18px}
+.sheet button,#sheet button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .pin sup{position:absolute;right:-6px;top:18px;font-size:12px}
 .pin.sel{filter:drop-shadow(0 0 8px #f2b632)}
 .guard{position:absolute;left:50%;top:50%;margin:-11px 0 0 -11px;width:22px;height:22px;line-height:22px;border-radius:50%;background:#e0483e;font-size:14px;text-align:center;box-shadow:0 0 6px #000;pointer-events:none;transform:translate(var(--x),var(--y));animation:out .7s ease-out both}
 @keyframes out{from{transform:translate(0,0) scale(.2);opacity:0}60%{transform:translate(calc(var(--x)*1.3),calc(var(--y)*1.3)) scale(1.4);opacity:1}to{transform:translate(var(--x),var(--y)) scale(1)}}
-.hit{width:34px;height:34px;display:grid;place-items:center}
-.mod{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:15px;box-shadow:0 1px 4px #000}
+.hit{width:28px;height:28px;display:grid;place-items:center}
+.mod{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-size:11px;box-shadow:0 1px 4px #000}
 .lvlup{position:fixed;inset:0;z-index:3000;pointer-events:none;display:grid;place-items:center}
 .lvlup div{text-align:center;font:800 34px system-ui;color:#ffd23d;text-shadow:0 0 6px #000,0 0 18px #f2b632;animation:lvl 2.6s ease-out both}
 .lvlup small{display:block;font-size:15px;color:#fff}
@@ -197,7 +199,7 @@ const ll=p=>[SOUTH+p.y/MY,WEST+p.x/MX0];
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const PLANTS=[['🌼','Ромашка'],['🌻','Подсолнух'],['🌹','Роза'],['🌺','Гибискус'],['🪴','Горшечный куст'],['🌴','Пальма'],['🌳','Дуб'],['🌲','Ёлка'],['⛰️','Гора'],['⛺️','Шатёр'],['🛖','Хижина'],['🏡','Дом с садом'],['🏢','Офис'],['🏪','Магазин'],['🏭','Завод'],['🏦','Банк'],['🏨','Отель']];
 const tier=l=>Math.min(16,Math.floor(l/10));
-const upCost=l=>tier(l+1)>tier(l)?{lotus:tier(l+1)}:{honey:Math.round(30*Math.pow(1.06,l-1))};
+const upCost=l=>({honey:Math.round(45*Math.pow(1.06,l-1))*(tier(l+1)>tier(l)?5:1),next:tier(l+1)>tier(l)});
 const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]];
 
 let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0,got=0,sheet=null,ghost=null,aim=null,who=null,tab=null;
@@ -224,7 +226,7 @@ function api(action,args={}){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.message||'Ошибка сервера '+r.status);
     if(j.need_join){$('hello').style.display='flex';return}
-    const xpWas=D&&D.me.xp,lvlWas=D&&D.me.level,hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;retarget();if(action==='join'||action==='profile')$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();otherShots(j.shots);if(lvlWas&&j.me.level>lvlWas)levelUp(j.me.level);
+    const xpWas=D&&D.me.xp,lvlWas=D&&D.me.level,hpWas=D&&D.me.hp,deadWas=D&&D.me.dead;if(j.me&&j.me.more)Object.assign(j.me,j.me.more);D=j;got=Date.now();TEST=!!j.test;if(j.top)TOP=j.top;retarget();if(action==='join'||action==='profile')$('hello').style.display='none';if(j.msg)say(j.msg);render();redraw();otherShots(j.shots);if(lvlWas&&j.me.level>lvlWas)levelUp(j.me.level);
     if(pos&&xpWas!=null&&j.me.xp>xpWas)popup(pos,'+'+num(j.me.xp-xpWas)+' опыта','xp',450);
     if(to)setTimeout(()=>shotFx(to,j.msg),aimPan());
     if(pos&&j.me.dead>0&&!deadWas)popup(pos,'☠️','hurt');
@@ -258,6 +260,8 @@ const clock=t=>t>3600?Math.ceil(t/3600)+' ч':Math.ceil(t/60)+' мин';
 const TITLES=['Новичок','','','Медонос','','','Пасечник','','','Хранитель роя','','','Мастер мёда','','','Повелитель пчёл','','','','Легенда грядок'];
 const MODS={shield:['🔰','Щит новичка','+200 ХП','#e8f0d0'],regen:['✳️','Живица','+10 ХП в секунду','#2e9e5b'],
   dmg:['㊗️','Жало','+5 урона','#d9483b'],dmg2:['⭕️','Двойное жало','+8 урона','#a8231a'],
+  dmg10:['🗡️','Клинок','+10 урона','#ff7a1a'],
+  ext:['🧯','Огнетушитель','спасёт сгоревшую грядку','#f2b0a8'],brain:['🧠','Мозг','опыт x2 на 24 часа','#f4b6cf'],box:['🎁','Коробка','мод для персонажа','#f0cc8a'],
   crit:['⚛️','Искра','крит: +0,2 к множителю','#6a4bc4'],green:['🟢','Росток','+50 ХП','#d5ead0'],bot:['🤖','Бот-страж','для грядки','#8fb3c9'],
   drip:['💧','Капельный полив','для грядки','#9fd3f2'],cap:['🏠','Колпак','для грядки','#e8c9a0'],pollen:['✨','Пыльца','для грядки','#f5e58a'],
   apple:['🍎','Яблоко','еда','#f2b0a8'],pie:['🥧','Медовый пирог','еда','#f0cc8a'],soup:['🍲','Похлёбка','еда','#d9b38c'],
@@ -305,6 +309,11 @@ function popup(p,text,cls,delay){
     {transform:`translate(${x}px,${y-14}px) scale(1.2)`,opacity:1,offset:.2},
     {transform:`translate(${x}px,${y-55}px) scale(1)`,opacity:0}],1000,delay);
 }
+// награды за уровни, номер уровня = место в списке
+const LEVELS='s10|w10|M1|P1|H1|M1|P1|C1|R1|Q1|M1|P1|H1|S1|T1|U1|J1|P1|P1|d1|P1 G2|C1|H1 G2|M1 b2|Y1|H1 b2|P1 b2|C1 b2|H1 G2|x1 G2|M1 b2|P1 G2|w1 G2|P1 b2|o1|H1 G2|M1 G2|x1 G2|P1 G2|M1 b3|b3|P1 G3|x1 G3|H1 b3|M1 G3|P1 b3|P1 G3|o1 G3|P1 G3|J1 o1 w5 b3|b3|w1 b3|w1 G3|G3|s10 b3|b3|o1 G3|b3|G3|o3 G4|G4|C1|C1 G4|b4|F1 G4|G4|s1 b4|b4|b4|f2 G4|d1 G4|b4|w1 b4|G4|o1|w1 b4|s1 b4|d1 G4|s1 G4|x2 G5|G5|w1 b5|o1 b5|G5|o1 b5|w1 b5|G5|d1 b5|w1 G5|p1 G5|G5|z1 G5|z1 b5|G5|s10 b5|x1 b5|G5|d1 G5|f1 b5|g1 G10|G6|z1 G6|G6|f1 b6|h1 b6|G6|z1 G6|f1 b6|d1 b6|p2 G6|k1 G6|z1 b6|z1 G6|d1 b6|o2 G6|G6|f1 b6|z1 G6|x1 G6|J2 b7|d1 G7|f1 b7|z2 b7|f1 G7|V1 G7|G7|z1 b7|z1 b7|d1 G7|x3 G7|o1 b7|b7|z1 G7|z1 b7|o3 b7|z1 b7|z1 G7|d1 G7|x1 b7|d5 G8|G8|z1 G8|o1 b8|b8|o3 G8|b8|x1 G8|G8|o1 G8|h1 b8|G8|x1 b8|z1 b8|G8|o3 G8|b8|z1 G8|d1 G8|z1 G8|d6 b9|f1 b9|d1 G9|x1 b9|z1 G9|k1 b9|o1 b9|G9|z1 G9|b9|f10 b9|G9|d1 G9|z1 G9|d1 b9|h1 b9|z1 G9|f1 G9|d1 b9|z1 b9|x6 G10|o1 b10|z2 G10|d1 b10|f1 G10|x1 G10|o1 b10|z1 G10|x1 G10|f1 b10|d8 b10|x1 b10|z2 G10|d1 b10|x1 b10|x1 b10|z2 G10|d1 b10|G10|d1 b10|g1 x10 G200|k1 b10|z10 G20|x3 G20|d5 b10|h1 b10|z10 b10|L2 G20|d5 b10|x5 b10|g1 b10|d8|x5 b10|h1 G100|z10 b10|g1|k1 b10|d8 b10|x5 b10|G50|g1 G50|d15 b10|x5 b10|s25 G150|d15 G150|h1 G150'.split('|');
+const PRIZE={G:'💎',b:'🛢️',w:'🐝',s:'🤖',z:'🤖',x:'🧠',d:'💧',o:'🎁',f:'🧯',p:'🎒',h:'🔰',J:'🔰',Y:'🔰',F:'🔰',V:'🔰',k:'✳️',g:'🗡️',
+  M:'㊗️',R:'㊗️',T:'㊗️',P:'🟢',C:'🟢',Q:'🟢',H:'⚛️',S:'⚛️',U:'⚛️',L:'⚛️'};
+const reward=l=>LEVELS[l-1].split(' ').map(t=>PRIZE[t[0]]+(t[0]==='p'?' +'+4*t.slice(1)+' мест':' ×'+t.slice(1))).join('  ');
 function levelUp(l){
   const box=h('div',{className:'lvlup'},h('div',{},'⭐ Уровень '+l+'!',h('small',{textContent:'Забери награду в 📋 заданиях'})));
   for(let i=0;i<18;i++){
@@ -435,15 +444,14 @@ function quests(){
   const nodes=[tabs([['day','Дневные'],['week','Недельные'],['lvl','Уровни']])];
   if(tab!=='lvl'){
     for(const q of m.quests.filter(q=>q.week===(tab==='week'))){
-      const prize=[q.barrels&&q.barrels+' 🛢️',q.xp&&q.xp+' опыта',q.gems&&q.gems+' 💎',q.lotus&&q.lotus+' 🪷'].filter(Boolean).join(' · ');
+      const prize=[q.barrels&&q.barrels+' 🛢️',q.xp&&q.xp+' опыта',q.gems&&q.gems+' 💎'].filter(Boolean).join(' · ');
       nodes.push(row(q.barrels?'🎁':q.week?'📅':'☀️',q.text,q.n+'/'+q.need+' · '+prize,
         q.done?h('span',{textContent:'✅'}):btn('Забрать',()=>api('claim',{key:q.key}),q.n<q.need)));
     }
   }else{
-    const reward=l=>(l===100?100:l%5?5:10)+' 💎, 1 🛢️'+(l===100?', 100 🪷':l===50?', 50 🪷':l>30?', 15 🪷':l>15?', 10 🪷':l%5===0?', 3 🪷':l%3===0?', 1 🪷':'');
     // сначала то, что можно забрать, потом закрытые, в конце полученные
     const ready=[],locked=[],taken=[];
-    for(let l=2;l<=100;l++){
+    for(let l=1;l<=LEVELS.length;l++){
       const done=m.claimed&&m.claimed.includes(l),open=l<=m.level;
       const right=done?h('span',{textContent:'✅'}):open?btn('Получить',()=>api('claim_level',{lvl:l})):h('span',{textContent:'🔒'});
       (done?taken:open?ready:locked).push(row('⭐','Уровень '+l+(TITLES[l-1]?' · «'+TITLES[l-1]+'»':''),reward(l),right));
@@ -453,7 +461,7 @@ function quests(){
   open_('quests','📋','Задания и награды','','',nodes);
 }
 // сколько наград за уровни ждёт
-const unclaimed=m=>m.claimed?m.level-1-m.claimed.filter(l=>l<=m.level).length:0;
+const unclaimed=m=>m.claimed?m.level-m.claimed.filter(l=>l<=m.level).length:0;
 async function buyStars(pack){
   if(!tg||!tg.initData||!tg.openInvoice){say('Покупка работает только внутри Telegram.');return}
   try{
@@ -472,7 +480,7 @@ function shop(){
   const b=item=>()=>api('buy',{item});
   const once=(ico,name,desc,id,cost,lvl)=>buy(ico,name,desc,m.items[id]?'есть ✅':m.level<lvl?'с '+lvl+' ур.':cost+' 💎',m.items[id]||m.level<lvl||m.gems<cost,b(id));
   const n=40*m.wlvl,wasps=k=>buy('🐝','Осы ×'+k,'для налётов на грядки',k*n+' 🍯',m.honey<k*n,()=>api('buy_wasps',{n:k}));
-  open_('shop','🛒','Лавка','','🍯 '+m.honey+'   💎 '+m.gems+'   🪷 '+m.lotus,[
+  open_('shop','🛒','Лавка','','🍯 '+m.honey+'   💎 '+m.gems,[
     ...Object.entries(FOOD).flatMap(([kind,[ico,name,heal,cost]])=>[1,10].map(n=>
       buy(ico,name+(n>1?' ×'+n:''),'+'+heal+' ХП · есть '+(m.food[kind]||0),cost*n+' 🍯',m.honey<cost*n,()=>api('buy_food',{kind,n})))),
     buy('🟢','Росток','мод: +50 ХП','500 🍯',m.honey<500,()=>api('buy_green')),
@@ -481,7 +489,6 @@ function shop(){
     buy('💧','Капельный полив','+100% мёда на грядке','10 💎',m.gems<10,b('drip')),
     buy('🏠','Колпак +300%','из 3 💧','20 💎',m.drips<3||m.gems<20,b('cap')),
     buy('✨','Пыльца +900%','из 3 🏠','20 💎',m.caps<3||m.gems<20,b('pollen')),
-    buy('🪷','Особый цветок','для нового растения','3 💎',m.gems<3,b('lotus')),
     wasps(1),wasps(5),wasps(20),
     note('Амулеты действуют на все грядки и складываются. Сейчас: +'+amulets(m.items)+'% мёда.'),
     once('🍀','Клеверный амулет','мёда +15%','clover',12,2),
@@ -528,14 +535,13 @@ function askFill(){
   confirmMass('🌱','Застроить круг?','Посадим до '+n+' ромашек по 20 🍯 (до '+20*n+' 🍯).','fill',!n);
 }
 function askUpAll(){
-  let honey=D.me.honey,lotus=D.me.lotus,n=0,h_=0,l_=0;
+  let honey=D.me.honey,n=0,h_=0;
   for(const p of mine().filter(p=>near(p)&&p.wilt==null&&p.lvl<160).sort((a,b)=>a.lvl-b.lvl||a.id-b.id)){
     const c=upCost(p.lvl);
-    if(c.lotus){if(lotus<c.lotus)continue;lotus-=c.lotus;l_+=c.lotus}
-    else{if(honey<c.honey)continue;honey-=c.honey;h_+=c.honey}
-    n++;
+    if(honey<c.honey)continue;
+    honey-=c.honey;h_+=c.honey;n++;
   }
-  confirmMass('⬆️','Улучшить на 1 уровень?','Грядок: '+n+'\nЦена: '+num(h_)+' 🍯'+(l_?' и '+l_+' 🪷':''),'upall',!n);
+  confirmMass('⬆️','Улучшить на 1 уровень?','Грядок: '+n+'\nЦена: '+num(h_)+' 🍯','upall',!n);
 }
 let moving=false;
 async function moveAll(step){
@@ -584,7 +590,7 @@ function card(){
   if(wilted)nodes.push(restore);
   else{
     if(p.lvl<160){const c=upCost(p.lvl),n=PLANTS[tier(p.lvl+1)];
-      nodes.push(btn(c.lotus?'В '+n[0]+' '+n[1]+' · '+c.lotus+' 🪷':'Улучшить · '+num(c.honey)+' 🍯',()=>api('upgrade',{id:p.id}),!close||(c.lotus?m.lotus<c.lotus:m.honey<c.honey),'big'))}
+      nodes.push(btn((c.next?'В '+n[0]+' '+n[1]:'Улучшить')+' · '+num(c.honey)+' 🍯',()=>api('upgrade',{id:p.id}),!close||m.honey<c.honey,'big'))}
     const KINDS=[['bot','🤖','Бот-страж','выходит при ХП ниже 70%',p.bots,null],['drip','💧','Капельный полив','+100% мёда',p.m1,m.drips],
       ['cap','🏠','Колпак','+300% мёда',p.m2,m.caps],['pollen','✨','Пыльца','+900% мёда',p.m3,m.pollens]];
     nodes.push(note(KINDS.filter(k=>k[4]).map(k=>k[1]+'×'+k[4]).join('  ')));
@@ -611,6 +617,7 @@ function card(){
       if(p.stored){
         const put=(ico,name,desc,args,next)=>nodes.push(row(ico,name,desc,holdBtn('+',()=>api('store_in',{id,...args}),()=>{const a=room()&&next();return a&&['store_in',{id,...a}]},!close||!free,'round add')));
         for(const x of m.mods.filter(x=>!x.on)){const [ico,name,desc]=MODS[x.kind];put(ico,name,desc,{mod:x.id},()=>{const o=D.me.mods.find(o=>!o.on&&o.kind===x.kind);return o&&{mod:o.id}})}
+        if(m.exts>0)put('🧯','Огнетушитель','есть '+m.exts+' · сработает, если не потушишь',{kind:'ext'},()=>D.me.exts>0&&{kind:'ext'});
         if(m.wasps>0)put('🐝','Оса','есть '+m.wasps,{kind:'wasp'},()=>D.me.wasps>0&&{kind:'wasp'});
         if(m.barrels>0)put('🛢️','Бочка мёда','есть '+m.barrels,{kind:'hbarrel'},()=>D.me.barrels>0&&{kind:'hbarrel'});
         for(const [kind,[ico,name]] of Object.entries(FOOD))if(m.food[kind]>0)put(ico,name,'есть '+m.food[kind],{kind},()=>D.me.food[kind]>0&&{kind});
@@ -623,9 +630,22 @@ function card(){
   nodes.push(btn('Удалить грядку',()=>{if(confirm('Точно удалить эту грядку?')){close_();api('delete',{id:p.id})}},false,'red'));
   open_('card',kind[0],kind[1],p.lvl,sub,nodes);
 }
-const xpLeft=m=>m.level>=100?'максимальный уровень':(50*m.level*m.level-m.xp)+' опыта до уровня';
+const xpLeft=m=>m.level>=225?'максимальный уровень':(50*m.level*m.level-m.xp)+' опыта до уровня';
 // кнопка «выбросить»: по одной штуке
-const trash=(kind,name,n)=>D.me.inv!=null&&btn('🗑',()=>{if(confirm('Выбросить «'+name+'» (1 шт.) на землю?'))api('drop_item',{kind})},!n||D.me.dead>0||!pos,'gray');
+async function useItem(k,all){
+  try{say(await rpc('use_item',{k,all_of:all}));await api('state')}catch(e){say(e.message)}
+}
+async function bulk(args){
+  try{say(await rpc('bulk',args));await api('state')}catch(e){say(e.message)}
+}
+// тап — одно действие, долгое нажатие — сразу все такие же
+function holdable(b,one,all){
+  b.onclick=()=>{if(b.held){b.held=false;return}one()};
+  onHold(b,all);return b;
+}
+const dropAll=(kind,name)=>()=>{if(confirm('Выбросить ВСЕ «'+name+'» на землю?'))bulk({op:'drop',k:kind})};
+const trash=(kind,name,n)=>D.me.inv!=null&&holdable(btn('🗑',null,!n||D.me.dead>0||!pos,'gray'),
+  ()=>{if(confirm('Выбросить «'+name+'» (1 шт.) на землю?'))api('drop_item',{kind})},dropAll(kind,name));
 function profile(){
   const m=D.me,mods=m.mods,worn=mods.filter(x=>x.on).length;
   if(!['food','mods','bots','more'].includes(tab))tab='mods';
@@ -635,14 +655,24 @@ function profile(){
     h('div',{className:'bars'},bar('💥',m.atk,m.atk),bar('🎯','10%',10),bar('⚛️','×'+m.critx.toFixed(1),m.critx*20))),
     tabs([['food','Еда'],['mods','Моды'],['bots','Боты'],['more','Ещё']])];
   if(m.barrels>0)nodes.push(row('🛢️','Бочка мёда','есть '+m.barrels+' · даст '+1000*m.level+' 🍯',h('span',{className:'acts'},trash('hbarrel','Бочка мёда',m.barrels),btn('Открыть',()=>api('open_barrel'),m.dead>0))));
+  for(const [k,have,label] of [['brain',m.brains,'Включить'],['box',m.boxes,'Открыть']])if(have>0){
+    const [ico,name,desc]=MODS[k];
+    nodes.push(row(ico,name,desc+' · есть '+have,h('span',{className:'acts'},trash(k,name,have),
+      holdable(btn(label,null,m.dead>0),()=>useItem(k,false),()=>{if(confirm(label+' все ('+have+' шт.)?'))useItem(k,true)}))));
+  }
+  if(m.exts>0)nodes.push(row('🧯','Огнетушитель','есть '+m.exts+' · положи в грядку',trash('ext','Огнетушитель',m.exts)));
+  if(m.xp2_left>0)nodes.push(note('🧠 Опыт x2 ещё '+Math.ceil(m.xp2_left/3600)+' ч.'));
   if(tab==='mods'){
     const free=mods.filter(x=>x.kind==='dmg'&&!x.on).length;
     nodes.push(row('♻️','Объединить моды','3 ㊗️ → ⭕️ (свободных ㊗️: '+free+')',btn('Собрать',()=>api('fuse'),free<3)),
+      note('Зажми переключатель, 🗑 или мод на карте — действие со всеми такими же.'),
       note('Надето '+worn+' из '+m.level+' · вещей в инвентаре '+(m.inv??mods.length)+' из '+m.cap));
     for(const x of mods){const [ico,name,desc]=MODS[x.kind];
-      const sw=h('button',{className:'sw'+(x.on?' on':''),ariaLabel:name,disabled:!x.on&&worn>=m.level,onclick:()=>api('equip',{id:x.id})});
+      const sw=holdable(h('button',{className:'sw'+(x.on?' on':''),ariaLabel:name,disabled:!x.on&&worn>=m.level}),
+        ()=>api('equip',{id:x.id}),()=>bulk({op:'wear',k:x.kind,turn_on:!x.on}));
       // надетый мод сначала нужно снять
-      const drop=m.claimed&&!x.on&&btn('🗑',()=>{if(confirm('Выбросить «'+name+'» на землю? Его сможет подобрать любой.'))api('drop_mod',{id:x.id})},m.dead>0||!pos,'gray');
+      const drop=m.claimed&&!x.on&&holdable(btn('🗑',null,m.dead>0||!pos,'gray'),
+        ()=>{if(confirm('Выбросить «'+name+'» на землю? Его сможет подобрать любой.'))api('drop_mod',{id:x.id})},dropAll(x.kind,name));
       nodes.push(row(ico,name,desc,h('span',{className:'acts'},drop,sw)))}
     if(!mods.length)nodes.push(note('Пока пусто. Моды лежат на карте: тапни по значку внутри зелёного круга.'));
   }else if(tab==='food'){
@@ -703,6 +733,7 @@ function mark(key,p,icon,opts,click,hold){
   }
   m.click=click;m.hold=hold;
 }
+const mini=icon=>{icon.options.html=icon.options.html.replace('class="pin','class="pin mini');return icon};
 const glide=(icon,fast)=>{icon.options.className='glide'+(fast?' fast':'');return icon};
 // мой аватар и круги плавно переезжают на новую точку
 let self=null,shown=null,anim=0;
@@ -767,8 +798,9 @@ function render(){
   if(!D)return ui();
   seen=new Set();
   if(detail)D.ground.forEach(f=>{const [ico,,,bg]=MODS[f.kind]||['❔','','','#ccc'];
-    mark('g'+f.id,f,L.divIcon({html:'<div class="hit"><div class="mod" style="background:'+bg+'">'+ico+'</div></div>',className:'',iconSize:[34,34]}),{zIndexOffset:200},
-      ()=>{if(near(f))api('take',{id:f.id});else say('Дотянуться можно только внутри зелёного круга.')})});
+    mark('g'+f.id,f,L.divIcon({html:'<div class="hit"><div class="mod" style="background:'+bg+'">'+ico+'</div></div>',className:'',iconSize:[28,28]}),{zIndexOffset:200},
+      ()=>{if(near(f))api('take',{id:f.id});else say('Дотянуться можно только внутри зелёного круга.')},
+      ()=>{if(near(f))bulk({op:'take',gid:f.id});else say('Дотянуться можно только внутри зелёного круга.')})});
   D.plants.forEach(p=>{
     const icon=p.wilt!=null?'🥀':PLANTS[tier(p.lvl)][0];
     const top=detail&&p.mine&&p.store>=1?'<small>🍯 '+num(p.store)+'</small>':'<small>&nbsp;</small>';
@@ -778,8 +810,7 @@ function render(){
       ()=>{if(aim&&aim.id!==p.id)stopFire();if(p.mine&&near(p)&&p.wilt==null&&p.store>=1)collectOne(p);sel=p.id;ghost=null;tab=null;sheet=null;card();render()},
       ()=>collectAll());
   });
-  if(detail)(D.skulls||[]).forEach(f=>mark('s'+f.id,f,pin('💀'),{zIndexOffset:600},()=>takeSkull(f,false),()=>takeSkull(f,true)));
-  D.lotuses.forEach(f=>mark('l'+f.x+','+f.y,f,pin('🪷'),{}));
+  if(detail)(D.skulls||[]).forEach(f=>mark('s'+f.id,f,mini(pin('💀')),{zIndexOffset:600},()=>takeSkull(f,false),()=>takeSkull(f,true)));
   D.drops.forEach(f=>mark('d'+(f.id??f.x+','+f.y),f,pin('💰<small>'+num(f.honey)+'</small>'),{zIndexOffset:600},()=>takeBag(f)));
   D.players.forEach(o=>mark('u'+o.pid,o,glide(pin(esc(o.ava)+'<small>'+esc(o.nick)+' · ❤️'+o.hp+(o.safe?' ✨':'')+'</small>')),{zIndexOffset:500},
     ()=>{if(aim&&aim.pid!==o.pid)stopFire();sel=null;ghost=null;who=o.pid;sheet=null;player()}));
@@ -801,7 +832,7 @@ function drawWasps(){
 }
 function ui(){
   const m=D&&D.me;
-  $('top').textContent=m?'🎒 '+(m.inv??m.mods.length)+'/'+m.cap+'  ❤️ '+m.hp+'  🍯 '+num(m.honey)+'  💎 '+m.gems+'  🪷 '+m.lotus:'';
+  $('top').textContent=m?'🎒 '+(m.inv??m.mods.length)+'/'+m.cap+'  ❤️ '+m.hp+'  🍯 '+num(m.honey)+'  💎 '+m.gems:'';
   const s=SEASONS[Math.floor(Date.now()/6048e5)%4];
   const raid=D&&(D.attacks||[]).some(a=>a.atme);
   $('season').textContent=raid?'⚠️ На твою грядку летят осы!':s[0]+' · мёд x'+s[1]+(D?' · онлайн: '+(D.players.length+1):'');
@@ -815,7 +846,7 @@ function ui(){
   $('mass').hidden=!(m&&pos&&!(m.dead>0));
   const bar=$('me');bar.disabled=!m;
   bar.replaceChildren();
-  if(m)bar.append(h('i',{textContent:m.ava}),h('div',{},h('b',{textContent:m.nick+' '}),h('span',{className:'badge',textContent:m.level}),h('small',{textContent:'🎖 '+xpLeft(m)})));
+  if(m)bar.append(h('i',{textContent:m.ava}),h('div',{},h('b',{textContent:m.nick+' '}),h('span',{className:'badge',textContent:m.level}),h('small',{textContent:'🎖 '+xpLeft(m)+(m.xp2_left>0?' · 🧠x2':'')})));
   $('shop').disabled=!m;$('top10').disabled=!m;$('quests').disabled=!m;
   const q=m?m.quests.filter(q=>!q.done&&q.n>=q.need).length+unclaimed(m):0;
   $('qn').hidden=!q;$('qn').textContent=q;
