@@ -275,11 +275,11 @@ const MODS={shield:['🔰','Щит новичка','+200 ХП','#e8f0d0'],regen:
   apple:['🍎','Яблоко','еда','#f2b0a8'],pie:['🥧','Медовый пирог','еда','#f0cc8a'],soup:['🍲','Похлёбка','еда','#d9b38c'],
   wasp:['🐝','Оса','для налётов','#f6d34a'],hbarrel:['🛢️','Бочка мёда','1000 мёда × твой уровень','#c98a3c']};
 // [значок, название, сколько ХП, цена]
-const FOOD={apple:['🍎','Яблоко',50,80],pie:['🥧','Медовый пирог',200,250],soup:['🍲','Похлёбка',600,600]};
+const FOOD={apple:['🍎','Яблоко',50,80],pie:['🥧','Медовый пирог',600,5000],soup:['🍲','Похлёбка',600,600]};
 const eat=kind=>api('eat',{kind});
 // быстрая кнопка: самая маленькая еда, которой хватит, иначе самая сытная
 function bestFood(){
-  const m=D.me,have=Object.keys(FOOD).filter(k=>m.food[k]>0);
+  const m=D.me,have=Object.keys(FOOD).filter(k=>m.food[k]>0||(k==='pie'&&m.food.pie_c>0));
   return have.find(k=>FOOD[k][2]>=m.maxhp-m.hp)||have.pop();
 }
 const num=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?(n/1e3).toFixed(1)+'K':String(n);
@@ -411,9 +411,8 @@ function retarget(){
     if(cur&&cur.wilt==null)next={id:cur.id};
   }else if(t.npc){
     if(cur)return;
-    const list=D.npcs||[],same=list.filter(n=>n.patrol===t.patrol);
-    const n=closest(same)||closest(list);
-    if(n)next={npc:n.id,patrol:n.patrol};
+    const n=closest((D.npcs||[]).filter(n=>NPC(n)[0]===t.kind));
+    if(n)next={npc:n.id,patrol:n.patrol,kind:t.kind};
   }else if(cur&&cur.wilt==null)return;
   if(!next&&!t.npc){
     const p=closest(D.plants.filter(p=>!p.mine&&p.wilt==null&&p.id!==t.id));
@@ -438,7 +437,7 @@ function npc(){
   const far=!pos||dist(n,pos)>ATTACK,[ico,name]=NPC(n);
   open_('npc',ico,name,'','❤️ '+n.hp+' / '+Math.round(n.maxhp),
     [far&&note('Бот вне твоего большого круга.'),note(n.car?(n.crew?'Внутри копов: '+n.crew+'. Сломаешь сейчас — выйдут с половиной здоровья.':'Копы уже вышли.')+' С машины всегда падает мод.':n.patrol?'Убьёшь копа — придут ещё. С 5 уровня приезжают на машине.':'Убьёшь — придёт патруль. С 5% шансом выпадает мод.')]);
-  setFire({npc:n.id,patrol:n.patrol},far||D.me.dead>0);
+  setFire({npc:n.id,patrol:n.patrol,kind:NPC(n)[0]},far||D.me.dead>0);
 }
 function wasp(){
   const a=findWasp(who);if(!a)return close_();
@@ -489,8 +488,8 @@ function shop(){
   const once=(ico,name,desc,id,cost,lvl)=>buy(ico,name,desc,m.items[id]?'есть ✅':m.level<lvl?'с '+lvl+' ур.':cost+' 💎',m.items[id]||m.level<lvl||m.gems<cost,b(id));
   const n=40*m.wlvl,wasps=k=>buy('🐝','Осы ×'+k,'для налётов на грядки',k*n+' 🍯',m.honey<k*n,()=>api('buy_wasps',{n:k}));
   open_('shop','🛒','Лавка','','🍯 '+m.honey+'   💎 '+m.gems,[
-    ...Object.entries(FOOD).flatMap(([kind,[ico,name,heal,cost]])=>[1,10].map(n=>
-      buy(ico,name+(n>1?' ×'+n:''),'+'+heal+' ХП · есть '+(m.food[kind]||0),cost*n+' 🍯',m.honey<cost*n,()=>api('buy_food',{kind,n})))),
+    ...Object.entries(FOOD).filter(([k])=>k!=='soup').flatMap(([kind,[ico,name,heal,cost]])=>[1,10].map(n=>
+      buy(ico,name+(n>1?' ×'+n:''),(kind==='pie'?'10 зарядов по ':'+')+heal+' ХП · есть '+(m.food[kind]||0),cost*n+' 🍯',m.honey<cost*n,()=>api('buy_food',{kind,n})))),
     buy('🟢','Росток','мод: +50 ХП','500 🍯',m.honey<500,()=>api('buy_green')),
     ...GEM_PACKS.map(([id,gems,stars])=>buy('💎',gems+' алмазов','за звёзды Telegram',stars+' ⭐',false,()=>buyStars(id))),
     buy('🎒','+5 мест','в инвентарь модов',m.pack_price+' 💎',m.gems<m.pack_price,()=>api('buy_pack')),
@@ -697,9 +696,10 @@ function profile(){
       nodes.push(row(ico,name,desc,h('span',{className:'acts'},drop,sw)))}
     if(!mods.length)nodes.push(note('Пока пусто. Моды лежат на карте: тапни по значку внутри зелёного круга.'));
   }else if(tab==='food'){
-    for(const [kind,[ico,name,heal]] of Object.entries(FOOD)){const n=m.food[kind]||0;
-      nodes.push(row(ico,name,'+'+heal+' ХП · есть '+n,h('span',{className:'acts'},trash(kind,name,n),btn('Съесть',()=>eat(kind),!n||m.hp>=m.maxhp||m.dead>0))))}
-    nodes.push(note('Есть можно раз в 5 секунд. Еда продаётся в лавке.'));
+    for(const [kind,[ico,name,heal]] of Object.entries(FOOD)){const n=m.food[kind]||0,c=kind==='pie'&&m.food.pie_c||0;
+      if(kind==='soup'&&!n)continue;
+      nodes.push(row(ico,name,'+'+heal+' ХП · есть '+n+(kind==='pie'?' (по 10 зарядов)'+(c?' · в начатом '+c:''):''),h('span',{className:'acts'},trash(kind,name,n),btn('Съесть',()=>eat(kind),!(n||c)||m.hp>=m.maxhp||m.dead>0))))}
+    nodes.push(note('Еда продаётся в лавке.'));
   }
   else if(tab==='bots')nodes.push(row('🤖','Боты в запасе',String(m.sbots),trash('bot','Бот-страж',m.sbots)),note('🤖 В запасе: '+m.sbots+'\nНа грядках: '+mine().reduce((a,p)=>a+p.bots,0)+'\nБотов подбирают на карте и ставят в карточке грядки.'));
   else nodes.push(row('🐝','Осы '+m.wlvl+' уровня',m.wasps+' шт. · за налёт до '+m.limit,trash('wasp','Оса',m.wasps)),
