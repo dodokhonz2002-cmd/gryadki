@@ -199,7 +199,11 @@ const ll=p=>[SOUTH+p.y/MY,WEST+p.x/MX0];
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const PLANTS=[['🌼','Ромашка'],['🌻','Подсолнух'],['🌹','Роза'],['🌺','Гибискус'],['🪴','Горшечный куст'],['🌴','Пальма'],['🌳','Дуб'],['🌲','Ёлка'],['⛰️','Гора'],['⛺️','Шатёр'],['🛖','Хижина'],['🏡','Дом с садом'],['🏢','Офис'],['🏪','Магазин'],['🏭','Завод'],['🏦','Банк'],['🏨','Отель']];
 const tier=l=>Math.min(16,Math.floor(l/10));
-const upCost=l=>({honey:Math.round(45*Math.pow(1.06,l-1))*(tier(l+1)>tier(l)?5:1),next:tier(l+1)>tier(l)});
+const COST=[387,399,411,424,437,451,465,479,958,479,494,509,525,541,558,575,593,611,1830,916,944,973,1000,1030,1070,1100,1130,1170,4660,2330,2400,2470,2550,2620,2700,2790,2870,2960,14780,7390,7610,7840,8080,8320,8570,8830,9090,9370,56200,28100,28940,29810,30700,31630,32580,33550,34560,35600,249190,124590,128330,132180,136150,140230,144440,148770,153240,157840,1260000,631340,650280,669790,689880,710580,731900,753860,776470,799770,7200000,3600000,3710000,3820000,3930000,4050000,4170000,4300000,4430000,4560000,45590000,22800000,23480000,24180000,24910000,25660000,26430000,27220000,28040000,28880000,317640000,158820000,163580000,168490000,173550000,178750000,184120000,189640000,195330000,201190000,2410000000,1210000000,1240000000,1280000000,1320000000,1360000000,1400000000,1440000000,1480000000,1530000000,19880000000,9940000000,10240000000,10540000000,10860000000,11190000000,11520000000,11870000000,12220000000,12590000000,176280000000,88140000000,90780000000,93510000000,96310000000,99200000000,102180000000,105240000000,108400000000,111650000000,1670000000000,837370000000,845750000000,854210000000,862750000000,871380000000,880090000000,888890000000,897780000000,906760000000,4530000000000,1130000000000,1140000000000,1160000000000,1170000000000,1180000000000,1190000000000,1200000000000,1220000000000,1230000000000,6140000000000];
+// сколько всего опыта нужно для уровней 2…225
+const XPT=[65,240,609,1280,2380,4080,6540,9980,14620,20710,28540,38400,50610,65520,83500,104950,130290,159970,194450,234220,279810,331750,390600,456950,531420,614640,707270,809990,923510,1048570,1185910,1336320,1500610,1679600,1874140,2085110,2313420,2559980,2825740,3111680,3418790,3748090,4100620,4477450,4879680,5308420,5764800,6250000,6765200,7311610,7890480,8503060,9150630,9834500,10556000,11316500,12117370,12960010,13845850,14776350,15752980,16772980,17842980,18962980,20142980,21372980,22662980,24002980,25402980,26862980,28382980,29972980,31622980,33342980,35132980,36992980,38932980,40942980,43032980,45202980,47452980,49782980,52192980,54692980,57282980,59962980,62732980,65602980,68562980,71622980,74792980,78062980,81442980,84922980,88512980,92222980,96042980,99982980,104042980,108222980,112532980,116962980,121522980,126222980,131052980,136022980,141132980,146382980,151782980,157322980,163022980,168872980,174872980,181032980,187352980,193842980,200502980,207332980,214332980,221502980,228852980,236382980,244102980,252012980,260112980,268402980,276892980,285582980,294472980,303572980,312872980,322392980,332122980,342072980,352242980,362642980,373272980,384132980,395222980,406552980,418122980,429942980,442012980,454332980,466912980,479752980,492852980,506222980,519862980,533772980,547962980,562432980,577182980,592222980,607552980,623182980,639112980,655342980,671882980,688732980,705892980,723372980,741182980,759312980,777772980,796572980,815712980,835192980,855022980,875202980,895732980,916622980,937872980,959492980,981482980,1003852980,1026602980,1049732980,1073252980,1097172980,1121482980,1146202980,1171322980,1196852980,1222802980,1249172980,1275962980,1303182980,1330832980,1358922980,1387452980,1416432980,1445862980,1475752980,1506102980,1536922980,1568212980,1599992980,1664882980,1731562980,1800072980,1870442980,1942712980,2016912980,2093082980,2171262980,2251482980,2333782980,2418192980,2504762980,2593522980,2684512980,2777782980,2873362980,2971292980,3071612980,3174362980,3279592980,3387342980,3497652980,3610562980,3726112980,3844352980,3965332980];
+const PLANT_PRICE=375;
+const upCost=l=>({honey:COST[l-1],next:tier(l+1)>tier(l)});
 const SEASONS=[['🌸 Весна',1.5],['☀️ Лето',1],['🍂 Осень',1.2],['❄️ Зима',.3]];
 
 let D=null,pos=null,sel=null,watching=false,busy=Promise.resolve(),ava='🐝',centered=false,sent=0,got=0,sheet=null,ghost=null,aim=null,who=null,tab=null;
@@ -252,7 +256,7 @@ const icon=html=>L.divIcon({html:'<div class="ico">'+html+'</div>',className:'',
 const near=p=>pos&&dist(p,pos)<=GARDEN;
 const mine=()=>D?D.plants.filter(p=>p.mine):[];
 const readyNear=()=>mine().filter(p=>near(p)&&p.wilt==null).reduce((a,p)=>a+p.store,0);
-const price=()=>20;
+const price=()=>PLANT_PRICE;
 const crowded=p=>D.plants.filter(o=>dist(o,p)<=GARDEN).length>=50;
 const clock=t=>t>3600?Math.ceil(t/3600)+' ч':Math.ceil(t/60)+' мин';
 
@@ -261,6 +265,8 @@ const FUSE=[['dmg','dmg2',15000,'honey'],['dmg2','dmg3',20,'gems'],['dmg3','dmg4
   ['regen','regen2',10000,'honey'],['regen2','regen3',20,'gems'],['regen3','regen4',60,'gems'],
   ['crit','crit2',15000,'honey'],['crit2','crit3',20,'gems'],['crit3','crit4',60,'gems'],
   ['shield','shield2',10000,'honey'],['shield2','shield3',12,'gems'],['shield3','shield4',48,'gems']];
+// уровень, предмет, здоровье, урон в секунду (как на сервере)
+const GUARDS=[[1,'bot',1000,40],[5,'bot5',5000,200],[6,'bot6',6000,240],[9,'bot9',10000,600]];
 const TITLES=['Новичок','','','Медонос','','','Пасечник','','','Хранитель роя','','','Мастер мёда','','','Повелитель пчёл','','','','Легенда грядок'];
 const MODS={shield:['🔰','Щит новичка','+200 ХП','#e8f0d0'],regen:['✳️','Живица','+10 ХП в секунду','#2e9e5b'],
   dmg:['㊗️','Жало','+5 урона','#d9483b'],dmg2:['⭕️','Двойное жало','+8 урона','#a8231a'],
@@ -271,6 +277,7 @@ const MODS={shield:['🔰','Щит новичка','+200 ХП','#e8f0d0'],regen:
   dmg10:['🗡️','Клинок','+10 урона','#ff7a1a'],
   ext:['🧯','Огнетушитель','спасёт сгоревшую грядку','#f2b0a8'],brain:['🧠','Мозг','опыт x2 на 24 часа','#f4b6cf'],box:['🎁','Коробка','мод для персонажа','#f0cc8a'],
   crit:['⚛️','Искра','крит: +0,2 к множителю','#6a4bc4'],green:['🟢','Росток','+50 ХП','#d5ead0'],bot:['🤖','Бот-страж','для грядки','#8fb3c9'],
+  bot5:['🤖5','Защитник 5 ур.','выпусти из инвентаря','#8fb3c9'],bot6:['🤖6','Защитник 6 ур.','выпусти из инвентаря','#8fb3c9'],bot9:['🤖9','Защитник 9 ур.','выпусти из инвентаря','#5f8fb0'],
   drip:['💧','Капельный полив','для грядки','#9fd3f2'],cap:['🏠','Колпак','для грядки','#e8c9a0'],pollen:['✨','Пыльца','для грядки','#f5e58a'],
   apple:['🍎','Яблоко','еда','#f2b0a8'],pie:['🥧','Медовый пирог','еда','#f0cc8a'],soup:['🍲','Похлёбка','еда','#d9b38c'],
   wasp:['🐝','Оса','для налётов','#f6d34a'],hbarrel:['🛢️','Бочка мёда','1000 мёда × твой уровень','#c98a3c']};
@@ -282,7 +289,7 @@ function bestFood(){
   const m=D.me,have=Object.keys(FOOD).filter(k=>m.food[k]>0||(k==='pie'&&m.food.pie_c>0));
   return have.find(k=>FOOD[k][2]>=m.maxhp-m.hp)||have.pop();
 }
-const num=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?(n/1e3).toFixed(1)+'K':String(n);
+const num=n=>n>=1e12?(n/1e12).toFixed(2)+'T':n>=1e9?(n/1e9).toFixed(2)+'B':n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?(n/1e3).toFixed(1)+'K':String(n);
 function h(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null&&k!==false));return e}
 const btn=(text,fn,off,cls)=>h('button',{textContent:text,onclick:fn,disabled:!!off,className:cls||''});
 const row=(ico,name,desc,right)=>h('div',{className:'item'},h('i',{textContent:ico}),h('div',{},h('b',{textContent:name}),h('small',{textContent:desc})),right);
@@ -333,7 +340,7 @@ function levelUp(l){
   if(tg&&tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');
 }
 const BEASTS=[['🐗','Кабан'],['🦊','Лиса'],['🐺','Волк'],['🐻','Медведь'],['🦌','Олень']];
-const NPC=n=>n.car?['🚓','Полицейская машина '+n.power+' ур.']:n.patrol?['👮','Патруль '+n.power+' ур.']:BEASTS[n.id%BEASTS.length];
+const NPC=n=>n.blvl?['🛡',(n.mine?'Твой защитник ':'Защитник игрока '+n.nick+' · ')+n.blvl+' ур.']:n.car?['🚓','Полицейская машина '+n.power+' ур.']:n.patrol?['👮','Патруль '+n.power+' ур.']:BEASTS[n.id%BEASTS.length];
 // где сейчас летят осы
 function waspAt(a){
   const k=Math.min(1,(a.age+(Date.now()-got)/1000)/Math.max(1,a.dur));
@@ -392,7 +399,8 @@ addEventListener('blur',stopFire);
 document.addEventListener('visibilitychange',stopFire);
 setInterval(()=>{if(aim&&!document.hidden)shoot()},220);
 // боты, которые достают до меня, постреливают
-setInterval(()=>{if(!D||!pos||document.hidden||D.me.dead>0)return;(D.npcs||[]).filter(n=>n.atme).slice(0,6).forEach(n=>volley(pos,n,1))},800);
+setInterval(()=>{if(!D||!pos||document.hidden||D.me.dead>0)return;(D.npcs||[]).filter(n=>n.atme).slice(0,6).forEach(n=>volley(pos,n,1));
+  const foe=(D.npcs||[]).find(n=>n.atme);if(foe)(D.npcs||[]).filter(n=>n.mine).slice(0,6).forEach(g=>volley(foe,g,1))},800);
 function setFire(target,off,guard){
   const f=$('fire'),g=$('fire2');$('firebar').hidden=false;
   f.target=target;f.disabled=!!off;f.textContent='🔫 Зажми и стреляй';
@@ -411,7 +419,7 @@ function retarget(){
     if(cur&&cur.wilt==null)next={id:cur.id};
   }else if(t.npc){
     if(cur)return;
-    const n=closest((D.npcs||[]).filter(n=>NPC(n)[0]===t.kind));
+    const n=closest((D.npcs||[]).filter(n=>!n.mine&&NPC(n)[0]===t.kind));
     if(n)next={npc:n.id,patrol:n.patrol,kind:t.kind};
   }else if(cur&&cur.wilt==null)return;
   if(!next&&!t.npc){
@@ -436,7 +444,8 @@ function npc(){
   const n=(D.npcs||[]).find(x=>x.id===who);if(!n)return close_();
   const far=!pos||dist(n,pos)>ATTACK,[ico,name]=NPC(n);
   open_('npc',ico,name,'','❤️ '+n.hp+' / '+Math.round(n.maxhp),
-    [far&&note('Бот вне твоего большого круга.'),note(n.car?(n.crew?'Внутри копов: '+n.crew+'. Сломаешь сейчас — выйдут с половиной здоровья.':'Копы уже вышли.')+' С машины всегда падает мод.':n.patrol?'Убьёшь копа — придут ещё. С 5 уровня приезжают на машине.':'Убьёшь — придёт патруль. С 5% шансом выпадает мод.')]);
+    [far&&note('Бот вне твоего большого круга.'),note(n.blvl?(n.mine?'Ходит за тобой и бьёт тех, кто нападает. Вернуть всех: чат → ↩️ Назад.':'Выстрелишь — его хозяин и защитники запомнят тебя.'):n.car?(n.crew?'Внутри копов: '+n.crew+'. Сломаешь сейчас — выйдут с половиной здоровья.':'Копы уже вышли.')+' С машины всегда падает мод.':n.patrol?'Убьёшь копа — придут ещё. С 5 уровня приезжают на машине.':'Убьёшь — придёт патруль. С 5% шансом выпадает мод.')]);
+  if(n.mine){$('firebar').hidden=true;return}
   setFire({npc:n.id,patrol:n.patrol,kind:NPC(n)[0]},far||D.me.dead>0);
 }
 function wasp(){
@@ -539,8 +548,8 @@ function confirmMass(ico,title,text,action,off){
 }
 function askFill(){
   const m=D.me,total=D.plants.filter(o=>dist(o,pos)<=GARDEN).length;
-  const n=Math.max(0,Math.min(25-inCircle(),50-total,Math.floor(m.honey/20)));
-  confirmMass('🌱','Застроить круг?','Посадим до '+n+' ромашек по 20 🍯 (до '+20*n+' 🍯).','fill',!n);
+  const n=Math.max(0,Math.min(25-inCircle(),50-total,Math.floor(m.honey/PLANT_PRICE)));
+  confirmMass('🌱','Застроить круг?','Посадим до '+n+' ромашек по '+PLANT_PRICE+' 🍯 (до '+num(PLANT_PRICE*n)+' 🍯).','fill',!n);
 }
 function askUpAll(){
   let honey=D.me.honey,n=0,h_=0;
@@ -610,7 +619,9 @@ function card(){
     const COUNT={bot:'bots',drip:'m1',cap:'m2',pollen:'m3'},STOCK={bot:'sbots',drip:'drips',cap:'caps',pollen:'pollens'};
     nodes.push(note('Зажми + или −, чтобы перенести все такие предметы.'));
     if(tab==='in'){
-      for(const [k,ico,name,desc,cnt] of KINDS)for(let i=0;i<cnt;i++)
+      for(const l of p.botl||[])
+        nodes.push(row('🤖','Бот-страж '+l+' ур.','выходит при ХП ниже 70%',holdBtn('−',()=>api('unmod',{id,kind:'bot',lvl:l}),()=>cur()?.botl?.includes(l)&&['unmod',{id,kind:'bot',lvl:l}],!close,'round')));
+      for(const [k,ico,name,desc,cnt] of KINDS)if(k!=='bot')for(let i=0;i<cnt;i++)
         nodes.push(row(ico,name,desc,holdBtn('−',()=>api('unmod',{id,kind:k}),()=>cur()?.[COUNT[k]]>0&&['unmod',{id,kind:k}],!close,'round')));
       for(const x of stored){const [ico,name]=MODS[x.kind];
         nodes.push(row(ico,name,'лежит на складе грядки',holdBtn('−',()=>api('store_out',{id,item:x.id}),()=>{const o=cur()?.stored?.find(o=>o.kind===x.kind);return o&&['store_out',{id,item:o.id}]},!close,'round')))}
@@ -619,9 +630,12 @@ function card(){
           btn('Крафт',()=>api('craft',{id:p.id,kind:to}),!close||have<3||m.gems<20)));
       if(!used)nodes.push(note('Слоты пустые. Добавь бота или мод на вкладке 🎒.'));
     }else if(tab==='bag'){
-      for(const [k,ico,name,desc,,have] of KINDS)
-        nodes.push(row(ico,name,k==='bot'?desc+(m.sbots?' · есть '+m.sbots:' · 150 🍯'):desc+' · есть '+have,
-          holdBtn('+',()=>k==='bot'?api('bot',{id}):api('mod',{id,kind:k}),()=>room()&&D.me[STOCK[k]]>0&&(k!=='bot'||cur().bots<10)&&(k==='bot'?['bot',{id}]:['mod',{id,kind:k}]),!close||!free||(k==='bot'?(!m.sbots&&m.honey<150)||p.bots>=10:!have),'round add')));
+      for(const [l] of GUARDS){const key=l===1?'sbots':'sbots'+l,n=m[key]||0;
+        if(l===1||n)nodes.push(row('🤖','Бот-страж '+l+' ур.',n?'есть '+n:'150 🍯',
+          holdBtn('+',()=>api('bot',{id,lvl:l}),()=>room()&&D.me[key]>0&&cur().bots<10&&['bot',{id,lvl:l}],!close||!free||p.bots>=10||(!n&&m.honey<150),'round add')))}
+      for(const [k,ico,name,desc,,have] of KINDS)if(k!=='bot')
+        nodes.push(row(ico,name,desc+' · есть '+have,
+          holdBtn('+',()=>api('mod',{id,kind:k}),()=>room()&&D.me[STOCK[k]]>0&&['mod',{id,kind:k}],!close||!free||!have,'round add')));
       if(p.stored){
         const put=(ico,name,desc,args,next)=>nodes.push(row(ico,name,desc,holdBtn('+',()=>api('store_in',{id,...args}),()=>{const a=room()&&next();return a&&['store_in',{id,...a}]},!close||!free,'round add')));
         for(const x of m.mods.filter(x=>!x.on)){const [ico,name,desc]=MODS[x.kind];put(ico,name,desc,{mod:x.id},()=>{const o=D.me.mods.find(o=>!o.on&&o.kind===x.kind);return o&&{mod:o.id}})}
@@ -644,7 +658,7 @@ function card(){
   nodes.push(btn('Удалить грядку',()=>{if(confirm('Точно удалить эту грядку?')){close_();api('delete',{id:p.id})}},false,'red'));
   open_('card',kind[0],kind[1],p.lvl,sub,nodes);
 }
-const xpLeft=m=>m.level>=225?'максимальный уровень':(50*m.level*m.level-m.xp)+' опыта до уровня';
+const xpLeft=m=>m.level>=225?'максимальный уровень':num(XPT[m.level-1]-m.xp)+' опыта до уровня';
 // кнопка «выбросить»: по одной штуке
 async function useItem(k,all){
   try{say(await rpc('use_item',{k,all_of:all}));await api('state')}catch(e){say(e.message)}
@@ -701,7 +715,10 @@ function profile(){
       nodes.push(row(ico,name,'+'+heal+' ХП · есть '+n+(kind==='pie'?' (по 10 зарядов)'+(c?' · в начатом '+c:''):''),h('span',{className:'acts'},trash(kind,name,n),btn('Съесть',()=>eat(kind),!(n||c)||m.hp>=m.maxhp||m.dead>0))))}
     nodes.push(note('Еда продаётся в лавке.'));
   }
-  else if(tab==='bots')nodes.push(row('🤖','Боты в запасе',String(m.sbots),trash('bot','Бот-страж',m.sbots)),note('🤖 В запасе: '+m.sbots+'\nНа грядках: '+mine().reduce((a,p)=>a+p.bots,0)+'\nБотов подбирают на карте и ставят в карточке грядки.'));
+  else if(tab==='bots')nodes.push(...GUARDS.filter(([l])=>l===1||m[l===1?'sbots':'sbots'+l]>0).map(([l,k,hp,dmg])=>{const have=m[l===1?'sbots':'sbots'+l]||0;
+      return row('🤖','Защитник '+l+' ур.','❤️ '+hp+' · 💥 '+dmg+'/с · есть '+have,h('span',{className:'acts'},trash(k,'Защитник '+l+' ур.',have),
+        holdable(btn('🛡',null,!have||m.dead>0||!pos||m.guards>=100),()=>api('guard_out',{lvl:l}),()=>{if(confirm('Выпустить всех защитников '+l+' ур. (до 100 на карте)?'))api('guard_out',{lvl:l,all:true})})))}),
+    note('На карте: '+(m.guards||0)+' из 100. Тап по 🛡 выпускает одного, зажатие — всех.'),note('🤖 В запасе: '+GUARDS.reduce((a,[l])=>a+(m[l===1?'sbots':'sbots'+l]||0),0)+'\nНа грядках: '+mine().reduce((a,p)=>a+p.bots,0)+'\nБотов подбирают на карте и ставят в карточке грядки.'));
   else nodes.push(row('🐝','Осы '+m.wlvl+' уровня',m.wasps+' шт. · за налёт до '+m.limit,trash('wasp','Оса',m.wasps)),
     m.wlvl<8&&note('До следующего уровня ос: сжечь '+PLANTS[m.wlvl-1][0]+' '+m.wkills+'/9 или одну '+PLANTS[m.wlvl][0]),
     row('🌱','Грядки',String(mine().length)),
@@ -950,6 +967,7 @@ async function chat(msg){
 }
 $('talk').onclick=()=>{if(sheet)close_();$('wheel').hidden=!$('wheel').hidden};
 EMOS.forEach(x=>$('emos').append(btn(x,()=>{$('wheel').hidden=true;chat(x)})));
+$('emos').append(btn('↩️ Назад',()=>{$('wheel').hidden=true;api('guard_back')}));
 $('send').onclick=()=>{const t=$('text').value.trim();if(!t)return;$('text').value='';$('wheel').hidden=true;chat(t)};
 $('text').onkeydown=e=>{if(e.key==='Enter')$('send').onclick()};
 map.on('click',()=>$('wheel').hidden=true);
