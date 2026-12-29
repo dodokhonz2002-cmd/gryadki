@@ -257,9 +257,17 @@ const crowded=p=>D.plants.filter(o=>dist(o,p)<=GARDEN).length>=50;
 const clock=t=>t>3600?Math.ceil(t/3600)+' ч':Math.ceil(t/60)+' мин';
 
 // ---- нижняя панель ----
+const FUSE=[['dmg','dmg2',15000,'honey'],['dmg2','dmg3',20,'gems'],['dmg3','dmg4',60,'gems'],
+  ['regen','regen2',10000,'honey'],['regen2','regen3',20,'gems'],['regen3','regen4',60,'gems'],
+  ['crit','crit2',15000,'honey'],['crit2','crit3',20,'gems'],['crit3','crit4',60,'gems'],
+  ['shield','shield2',10000,'honey'],['shield2','shield3',12,'gems'],['shield3','shield4',48,'gems']];
 const TITLES=['Новичок','','','Медонос','','','Пасечник','','','Хранитель роя','','','Мастер мёда','','','Повелитель пчёл','','','','Легенда грядок'];
 const MODS={shield:['🔰','Щит новичка','+200 ХП','#e8f0d0'],regen:['✳️','Живица','+10 ХП в секунду','#2e9e5b'],
   dmg:['㊗️','Жало','+5 урона','#d9483b'],dmg2:['⭕️','Двойное жало','+8 урона','#a8231a'],
+  dmg3:['⭕️2','Двойное жало 2.0','+12 урона','#8a1420'],dmg4:['⭕️3','Двойное жало 3.0','+18 урона','#5c0d18'],
+  regen2:['💊','Пилюля','+15 ХП в секунду','#dff1e6'],regen3:['💊2','Пилюля 2.0','+23 ХП в секунду','#bfe6cf'],regen4:['💊3','Пилюля 3.0','+34 ХП в секунду','#97d6b2'],
+  crit2:['♾️','Вечная искра','крит: +0,3 к множителю','#e3dbf7'],crit3:['♾️2','Вечная искра 2.0','крит: +0,45 к множителю','#cbbdf0'],crit4:['♾️3','Вечная искра 3.0','крит: +0,68 к множителю','#b09be8'],
+  shield2:['🏵','Щит стража','+300 ХП','#f6e3a8'],shield3:['🏵2','Щит стража 2.0','+450 ХП','#f0d27a'],shield4:['🏵3','Щит стража 3.0','+675 ХП','#e8bd45'],
   dmg10:['🗡️','Клинок','+10 урона','#ff7a1a'],
   ext:['🧯','Огнетушитель','спасёт сгоревшую грядку','#f2b0a8'],brain:['🧠','Мозг','опыт x2 на 24 часа','#f4b6cf'],box:['🎁','Коробка','мод для персонажа','#f0cc8a'],
   crit:['⚛️','Искра','крит: +0,2 к множителю','#6a4bc4'],green:['🟢','Росток','+50 ХП','#d5ead0'],bot:['🤖','Бот-страж','для грядки','#8fb3c9'],
@@ -486,6 +494,7 @@ function shop(){
     buy('🟢','Росток','мод: +50 ХП','500 🍯',m.honey<500,()=>api('buy_green')),
     ...GEM_PACKS.map(([id,gems,stars])=>buy('💎',gems+' алмазов','за звёзды Telegram',stars+' ⭐',false,()=>buyStars(id))),
     buy('🎒','+5 мест','в инвентарь модов',m.pack_price+' 💎',m.gems<m.pack_price,()=>api('buy_pack')),
+    buy('🧯','Огнетушитель','спасёт сгоревшую грядку','12 💎',m.gems<12,b('ext')),
     buy('💧','Капельный полив','+100% мёда на грядке','10 💎',m.gems<10,b('drip')),
     buy('🏠','Колпак +300%','из 3 💧','20 💎',m.drips<3||m.gems<20,b('cap')),
     buy('✨','Пыльца +900%','из 3 🏠','20 💎',m.caps<3||m.gems<20,b('pollen')),
@@ -579,12 +588,12 @@ function card(){
   }
   // сколько грядка даёт прямо сейчас: амулеты уже в p.rate, добавляем сезон и буст
   const season=Math.floor(Date.now()/6048e5)%4,sk=season===3&&p.lvl>=70?1:SEASONS[season][1];
-  const bk=m.boost_left>0?1+.04*mine().filter(x=>x.lvl>=50).length:1,am=amulets(m.items);
+  const bk=p.boost_left>0?1+p.boost_k:1,am=amulets(m.items);
   const full=p.store>=p.cap-1;
   const stored=p.stored||[],used=p.bots+p.m1+p.m2+p.m3+stored.length,free=used<p.lvl;
   const sub='🍯 '+num(p.store)+' / '+num(p.cap)+' (+'+num(p.rate*sk*bk)+'/ч) · ❤️ '+p.hp+' / '+p.maxhp+(gone?'\n'+gone:!close?'\nПодойди ближе, чтобы она была в зелёном круге.':'');
   const nodes=[];
-  const bonus=[am>0&&'🍀 амулеты +'+am+'%',bk>1&&'⚡ буст +'+Math.round((bk-1)*100)+'% ('+Math.ceil(m.boost_left/60)+' мин)',sk!==1&&SEASONS[season][0]+' x'+sk].filter(Boolean);
+  const bonus=[am>0&&'🍀 амулеты +'+am+'%',bk>1&&'⚡ буст +'+Math.round((bk-1)*100)+'% ('+Math.ceil(p.boost_left/60)+' мин)',sk!==1&&SEASONS[season][0]+' x'+sk].filter(Boolean);
   if(bonus.length)nodes.push(note('Уже учтено в выработке: '+bonus.join(' · ')));
   if(full&&!wilted)nodes.push(note('⚠️ Склад полон, мёд не копится. Собери его.'));
   if(wilted)nodes.push(restore);
@@ -623,8 +632,14 @@ function card(){
         for(const [kind,[ico,name]] of Object.entries(FOOD))if(m.food[kind]>0)put(ico,name,'есть '+m.food[kind],{kind},()=>D.me.food[kind]>0&&{kind});
       }
     }else{
-      nodes.push(note('Буст ускоряет все твои грядки на час: +4% за каждую грядку с 50 уровня, раз в день.'),
-        btn('⚡ Включить буст',()=>api('boost'),!mine().some(x=>x.lvl>=50)||m.boost_used||m.boost_left>0));
+      const pct=4*mine().filter(x=>x.lvl>=50).length;
+      if(p.lvl<50)nodes.push(note('⚡ Буст доступен грядкам с 50 уровня.'));
+      else if(p.boost_left>0){const t=Math.ceil(p.boost_left/60);
+        nodes.push(note('⚡ Буст этой грядки +'+Math.round(p.boost_k*100)+'% · осталось '+Math.floor(t/60)+' ч '+t%60+' мин'))}
+      else{nodes.push(note('⚡ Буст только этой грядки: +'+pct+'% (по 4% за каждую твою грядку с 50 уровня). Первый час бесплатно.'));
+        for(let n=1;n<=12;n++){const cost=2**(n-1)-1;
+          if(n>2&&m.gems<cost)break;
+          nodes.push(row('⚡',n+' ч',n===1?'бесплатный час':'1 бесплатный + '+(n-1)+' докупить',btn(cost?cost+' 💎':'Бесплатно',()=>boostPlant(id,n,cost),m.gems<cost||m.dead>0)))}}
     }
   }
   nodes.push(btn('Удалить грядку',()=>{if(confirm('Точно удалить эту грядку?')){close_();api('delete',{id:p.id})}},false,'red'));
@@ -652,7 +667,7 @@ function profile(){
   const ring=(label,value,part)=>{const e=h('div',{className:'ring'},h('div',{},h('div',{textContent:label}),h('div',{textContent:value})));e.style.setProperty('--p',Math.min(100,part)+'%');return e};
   const bar=(ico,text,part)=>{const b=h('b');b.style.width=Math.min(100,part)+'%';return h('div',{className:'bar'},ico,h('u',{},b),h('span',{textContent:text}))};
   const nodes=[h('div',{className:'stats'},ring('❤️ макс',m.maxhp,100*m.hp/m.maxhp),ring('+❤️/с',m.regen,100*m.regen/101),
-    h('div',{className:'bars'},bar('💥',m.atk,m.atk),bar('🎯','10%',10),bar('⚛️','×'+m.critx.toFixed(1),m.critx*20))),
+    h('div',{className:'bars'},bar('💥',m.atk,m.atk),bar('🎯','10%',10),bar('⚛️','×'+(+m.critx.toFixed(2)),m.critx*20))),
     tabs([['food','Еда'],['mods','Моды'],['bots','Боты'],['more','Ещё']])];
   if(m.barrels>0)nodes.push(row('🛢️','Бочка мёда','есть '+m.barrels+' · даст '+1000*m.level+' 🍯',h('span',{className:'acts'},trash('hbarrel','Бочка мёда',m.barrels),btn('Открыть',()=>api('open_barrel'),m.dead>0))));
   for(const [k,have,label] of [['brain',m.brains,'Включить'],['box',m.boxes,'Открыть']])if(have>0){
@@ -663,9 +678,15 @@ function profile(){
   if(m.exts>0)nodes.push(row('🧯','Огнетушитель','есть '+m.exts+' · положи в грядку',trash('ext','Огнетушитель',m.exts)));
   if(m.xp2_left>0)nodes.push(note('🧠 Опыт x2 ещё '+Math.ceil(m.xp2_left/3600)+' ч.'));
   if(tab==='mods'){
-    const free=mods.filter(x=>x.kind==='dmg'&&!x.on).length;
-    nodes.push(row('♻️','Объединить моды','3 ㊗️ → ⭕️ (свободных ㊗️: '+free+')',btn('Собрать',()=>api('fuse'),free<3)),
-      note('Зажми переключатель, 🗑 или мод на карте — действие со всеми такими же.'),
+    let any=false;
+    for(const [from,to,cost,cur] of FUSE){
+      const free=mods.filter(x=>x.kind===from&&!x.on).length;if(!free)continue;any=true;
+      const price=cur==='honey'?num(cost)+' 🍯':cost+' 💎';
+      nodes.push(row('♻️','3 '+MODS[from][0]+' → '+MODS[to][0],MODS[to][2]+' · свободных: '+Math.min(free,3)+'/3',
+        btn(price,()=>{if(confirm('Объединить 3 «'+MODS[from][1]+'» в «'+MODS[to][1]+'» за '+price+'?'))api('fuse',{kind:from})},free<3||m[cur]<cost)));
+    }
+    if(!any)nodes.push(note('♻️ 3 одинаковых снятых мода ㊗️ ✳️ ⚛️ 🔰 можно объединить в один посильнее.'));
+    nodes.push(note('Зажми переключатель, 🗑 или мод на карте — действие со всеми такими же.'),
       note('Надето '+worn+' из '+m.level+' · вещей в инвентаре '+(m.inv??mods.length)+' из '+m.cap));
     for(const x of mods){const [ico,name,desc]=MODS[x.kind];
       const sw=holdable(h('button',{className:'sw'+(x.on?' on':''),ariaLabel:name,disabled:!x.on&&worn>=m.level}),
@@ -756,6 +777,10 @@ function drawSelf(){
     if(k<1)anim=requestAnimationFrame(step);
   };
   step(start);
+}
+async function boostPlant(id,hours,cost){
+  if(cost&&!confirm('Буст на '+hours+' ч за '+cost+' 💎?'))return;
+  try{say(await rpc('boost_plant',{plant_id:id,hours}));await api('state')}catch(e){say(e.message)}
 }
 async function rpc(name,args){
   const r=await fetch(URL_.replace(/game$/,name),{method:'POST',headers:{apikey:KEY_,'Content-Type':'application/json'},
@@ -850,9 +875,6 @@ function ui(){
   $('shop').disabled=!m;$('top10').disabled=!m;$('quests').disabled=!m;
   const q=m?m.quests.filter(q=>!q.done&&q.n>=q.need).length+unclaimed(m):0;
   $('qn').hidden=!q;$('qn').textContent=q;
-  const bb=$('boost'),pct=4*mine().filter(p=>p.lvl>=50).length;
-  bb.style.display=pct&&m&&!m.boost_used?'block':'none';
-  if(pct&&m){bb.disabled=m.boost_left>0;bb.textContent=m.boost_left>0?'⚡ Буст: ещё '+Math.ceil(m.boost_left/60)+' мин':'⚡ Буст +'+pct+'% на час'}
 }
 function move(p){
   pos=p;render();
@@ -891,7 +913,6 @@ $('top10').onclick=()=>{show('leaders',leaders);api('top')};
 $('eat').onclick=()=>{const f=bestFood();if(f)eat(f)};
 $('quests').onclick=()=>show('quests',quests);
 $('shop').onclick=()=>show('shop',shop);
-$('boost').onclick=()=>api('boost');
 $('fill').onclick=askFill;
 $('upall').onclick=askUpAll;
 $('home').onclick=()=>{if(pos)map.setView(ll(pos),16);else say('Сначала включи GPS.')};
