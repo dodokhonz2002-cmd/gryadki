@@ -400,7 +400,7 @@ document.addEventListener('visibilitychange',stopFire);
 setInterval(()=>{if(aim&&!document.hidden)shoot()},220);
 // боты, которые достают до меня, постреливают
 setInterval(()=>{if(!D||!pos||document.hidden||D.me.dead>0)return;(D.npcs||[]).filter(n=>n.atme).slice(0,6).forEach(n=>volley(pos,n,1));
-  const foe=(D.npcs||[]).find(n=>n.atme);if(foe)(D.npcs||[]).filter(n=>n.mine).slice(0,6).forEach(g=>volley(foe,g,1))},800);
+  const foe=(D.npcs||[]).find(n=>n.atme&&n.angry);if(foe)(D.npcs||[]).filter(n=>n.mine).slice(0,6).forEach(g=>volley(foe,g,1))},800);
 function setFire(target,off,guard){
   const f=$('fire'),g=$('fire2');$('firebar').hidden=false;
   f.target=target;f.disabled=!!off;f.textContent='🔫 Зажми и стреляй';
